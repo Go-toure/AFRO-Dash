@@ -28,8 +28,8 @@ wkd_reload <- function() {
     if (is.null(out) || !nrow(out)) return(list(data = current, path = NULL))
     list(data = out, path = p)
   }
-  l <- read_rds("AFRO_LQAS_data_c.rds", preprocess_main_data, get0("dat", envir = globalenv()))
-  s <- read_rds("Scope.rds", preprocess_scope_data, get0("scope", envir = globalenv()))
+  l <- read_rds("AFRO_LQAS_data_c.rds", preprocess_main_data, get0("dat"))
+  s <- read_rds("Scope.rds", preprocess_scope_data, get0("scope"))
 
   # administrative data: the same file search and column names as the start-up code
   admin_prep <- function(x) {
@@ -44,9 +44,9 @@ wkd_reload <- function() {
     fs <- list.files("input", pattern = "admin.*\\.rds$", full.names = TRUE, ignore.case = TRUE)
     if (length(fs)) fs[order(!grepl("^AFRO_admin_data\\.rds$", basename(fs), ignore.case = TRUE), -as.numeric(file.mtime(fs)))][1] else NULL
   }
-  a <- if (is.null(ap)) { notes <- c(notes, "administrative data file not found, the data loaded at start-up is used"); list(data = get0("admin_data", envir = globalenv()), path = NULL) }
+  a <- if (is.null(ap)) { notes <- c(notes, "administrative data file not found, the data loaded at start-up is used"); list(data = get0("admin_data"), path = NULL) }
        else { out <- tryCatch(admin_prep(readRDS(ap)), error = function(e) { notes <<- c(notes, paste0(basename(ap), ": ", conditionMessage(e), " (the data loaded at start-up is used)")); NULL })
-              if (is.null(out) || !nrow(out)) list(data = get0("admin_data", envir = globalenv()), path = NULL) else list(data = out, path = ap) }
+              if (is.null(out) || !nrow(out)) list(data = get0("admin_data"), path = NULL) else list(data = out, path = ap) }
   im_path <- file.path("input", "AFRO_IM_data.rds")    # the IM loader (ims_load) re-reads its file whenever the file changed
   list(dat = l$data, scope = s$data, admin_data = a$data,
        files = list(lqas = l$path, scope = s$path, admin = a$path, im = if (file.exists(im_path)) im_path else NULL), notes = notes)
@@ -139,8 +139,8 @@ wkd_assemble <- function(figs, out_file, template = WKD_TEMPLATE, box = WKD_BOX)
 wkd_build <- function(out_file = tempfile(fileext = ".pptx"), months = WKD_MONTHS, reload = TRUE, progress = function(msg, frac) NULL) {
   if (!wkd_available()) stop("the weekly deck cannot be built here: the template (", WKD_TEMPLATE, "), officer or the slide figures (slides_modern.R) are missing")
   progress("Reading the latest data files", 0)
-  rl <- if (isTRUE(reload)) wkd_reload() else list(dat = get("dat", envir = globalenv()), scope = get0("scope", envir = globalenv()),
-                                                    admin_data = get0("admin_data", envir = globalenv()), files = list(), notes = character(0))
+  rl <- if (isTRUE(reload)) wkd_reload() else list(dat = get("dat"), scope = get0("scope"),
+                                                    admin_data = get0("admin_data"), files = list(), notes = character(0))
   fg <- wkd_figures(rl, months = months, progress = function(msg, frac) progress(msg, 0.05 + 0.85 * frac))
   progress("Putting the slides in the deck", 0.92)
   wkd_assemble(fg$figs, out_file)

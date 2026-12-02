@@ -364,6 +364,20 @@ if (SLIDES_BUILDER_AVAILABLE) {
   cat("Generate Slides builder files not found (slides_builder.R / im_slides.R)\n")
 }
 
+# The slide figure code above is sourced into the GLOBAL environment, but when the app is started with shiny::runApp() (or runs on a server) app.R is evaluated in its
+# own environment, which is where the dashboard's data and functions (dat, admin_data, afro_blocks, all_countries, admin_vaccinated_summary ...) live: the slide
+# functions could not see them ("object not found"). They are given the app's environment as their enclosure (its parent is the global environment, so
+# everything else is still found). When app.R runs in the global environment itself, nothing changes.
+if (SLIDES_BUILDER_AVAILABLE) {
+  .slide_fn_env <- environment()
+  if (!identical(.slide_fn_env, globalenv())) {
+    for (.nm in grep("^(slm_|wkd_|imw_)", ls(globalenv()), value = TRUE)) {
+      .f <- get(.nm, envir = globalenv())
+      if (is.function(.f) && identical(environment(.f), globalenv())) { environment(.f) <- .slide_fn_env; assign(.nm, .f, envir = globalenv()) }
+    }
+  }
+}
+
 WEEKLY_DECK_AVAILABLE <- SLIDES_BUILDER_AVAILABLE && exists("wkd_available") && isTRUE(tryCatch(wkd_available(), error = function(e) FALSE))
 if (!WEEKLY_DECK_AVAILABLE) cat("Weekly technical meeting deck not available (weekly_deck_builder.R, www/weekly_technical_template.pptx or slides_modern.R missing)\n")
 
