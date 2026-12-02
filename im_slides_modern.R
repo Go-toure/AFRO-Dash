@@ -3,16 +3,18 @@
 # Needs the dashboard definitions loaded (im_overview_module.R helpers, im_slides.R) and a prepared IM data frame (lower-case names).
 IMW <- list(green = "#3D8B6E", gold = "#E3B23C", red = "#B83B5E", blue = "#2F7F9E", navy = "#005C97", ink = "#1A2637", muted = "#66737A", purple = "#7A5C99", teal = "#1F7A8C", orange = "#E08A3C")
 imw_num <- function(x) format(round(as.numeric(x)), big.mark = ",", scientific = FALSE, trim = TRUE)
-imw_card <- function(value, label, sub = "", col = IMW$navy, vsize = 8.5, cap = 3.3) {
-  cmp <- isTRUE(get0("SLM_COMPACT", ifnotfound = FALSE)) && cap < 5; if (isTRUE(get0("SLM_COMPACT", ifnotfound = FALSE))) vsize <- min(vsize, cap)
+# All cards of the slides use the text size of the LQAS performance cards (SLM_CARD_MM in slides_modern.R): label, big value, detail.
+imw_card_mm <- function() get0("SLM_CARD_MM", ifnotfound = c(label = 4.51, value = 11.27, sub = 4.35))
+imw_card <- function(value, label, sub = "", col = IMW$navy, vsize = NULL, cap = NULL, wrap = 40) {
+  mm <- imw_card_mm(); sub <- paste(strwrap(sub, wrap), collapse = "\n")
   ggplot2::ggplot() +
-    ggplot2::annotate("rect", xmin = 0, xmax = 1, ymin = 0, ymax = 1, fill = col, alpha = 0.08, colour = NA) +
-    ggplot2::annotate("rect", xmin = 0, xmax = 0.022, ymin = 0, ymax = 1, fill = col, colour = NA) +
-    ggplot2::annotate("text", x = 0.06, y = if (cmp) 0.70 else 0.66, label = value, hjust = 0, fontface = "bold", size = vsize, colour = col) +
-    ggplot2::annotate("text", x = 0.06, y = if (cmp) 0.36 else 0.37, label = label, hjust = 0, fontface = "bold", size = if (cmp) 2.3 else 3.3, colour = IMW$ink) +
-    ggplot2::annotate("text", x = 0.06, y = if (cmp) 0.12 else 0.15, label = sub, hjust = 0, size = if (cmp) 1.9 else 2.7, colour = IMW$muted) +
+    ggplot2::annotate("rect", xmin = 0.01, xmax = 0.99, ymin = 0.06, ymax = 0.94, fill = col, alpha = 0.08, colour = NA) +
+    ggplot2::annotate("rect", xmin = 0.01, xmax = 0.024, ymin = 0.06, ymax = 0.94, fill = col, colour = NA) +
+    ggplot2::annotate("text", x = 0.05, y = 0.80, label = toupper(label), hjust = 0, fontface = "bold", size = mm[["label"]], colour = IMW$muted) +
+    ggplot2::annotate("text", x = 0.05, y = 0.55, label = value, hjust = 0, fontface = "bold", size = mm[["value"]], colour = col) +
+    ggplot2::annotate("text", x = 0.05, y = 0.36, label = sub, hjust = 0, vjust = 1, size = mm[["sub"]], colour = IMW$ink, lineheight = 0.95) +
     ggplot2::coord_cartesian(xlim = c(0, 1), ylim = c(0, 1), expand = FALSE) + ggplot2::theme_void() +
-    ggplot2::theme(plot.margin = ggplot2::margin(3, 4, 3, 4))
+    ggplot2::theme(plot.margin = ggplot2::margin(2, 4, 2, 4))
 }
 imw_head <- function(title, sub) {
   ggplot2::ggplot() +
@@ -49,7 +51,7 @@ imw_cards_fig <- function(df, period_txt) {
                    imw_card(imw_num(nrow(unique(df[, intersect(c("country", "province"), names(df)), drop = FALSE]))), "Provinces", "", IMW$navy, 6.5, 5.5),
                    imw_card(imw_num(nrow(unique(df[, intersect(c("country", "province", "district"), names(df)), drop = FALSE]))), "Districts", "", IMW$navy, 6.5, 5.5))
   cowplot::plot_grid(imw_head("AFRO Regional Independent Monitoring Intelligence", paste0(period_txt, "  |  ", imw_period(df), "  |  generated ", format(Sys.Date(), "%d %b %Y"))),
-                     top, small, ncol = 1, rel_heights = c(0.9, 2.2, 1.1)) -> g
+                     top, small, ncol = 1, rel_heights = c(0.8, 1.5, 1.5)) -> g
   g
 }
 
@@ -74,8 +76,8 @@ imw_cv95_fig <- function(df, period_txt) {
                    imw_card(as.character(nlow), "Below 80%", paste0("of districts at 95% coverage (", pct(nlow), ")"), K$red))
   hh <- max(4, 0.52 * max(table(im_cv95_stack_data(tbl)$mlab)) + 2.2)
   main <- im_cv95_stack_gg(tbl)
-  list(plot = cowplot::plot_grid(imw_head("Campaign coverage by country and month", paste0(period_txt, "  |  share of each country's monitored districts at 95% coverage or more  |  green = 95% or more, amber = 80 to 94%, red = below 80%")), cards, main, ncol = 1, rel_heights = if (isTRUE(get0("SLM_COMPACT", ifnotfound = FALSE))) c(0.85, 1.0, hh) else c(0.8, 1.25, hh)),
-       height = hh + (if (isTRUE(get0("SLM_COMPACT", ifnotfound = FALSE))) 1.85 else 2.4))
+  list(plot = cowplot::plot_grid(imw_head("Campaign coverage by country and month", paste0(period_txt, "  |  share of each country's monitored districts at 95% coverage or more  |  green = 95% or more, amber = 80 to 94%, red = below 80%")), cards, main, ncol = 1, rel_heights = if (isTRUE(get0("SLM_COMPACT", ifnotfound = FALSE))) c(0.85, 1.8, hh) else c(0.8, 1.8, hh)),
+       height = hh + (if (isTRUE(get0("SLM_COMPACT", ifnotfound = FALSE))) 2.65 else 2.6))
 }
 
 # slide 8: operational failure profile
@@ -97,19 +99,22 @@ imw_opfail_fig <- function(df, period_txt) {
   tbl <- dplyr::arrange(dplyr::filter(dplyr::summarise(dplyr::group_by(dplyr::filter(op, type != "No operational failure detected"), type), total = sum(missed_child, na.rm = TRUE), .groups = "drop"), total > 0), dplyr::desc(total))
   if (!nrow(tbl)) stop("no operational failure")
   tbl$type <- factor(tbl$type, levels = rev(tbl$type))
-  g <- ggplot2::ggplot(tbl, ggplot2::aes(total, type)) +
-    ggplot2::geom_col(fill = IMW$navy, width = 0.72) +
-    ggplot2::geom_text(ggplot2::aes(label = imw_num(total)), hjust = -0.15, size = 3.6, colour = IMW$ink) +
-    ggplot2::scale_x_continuous(labels = function(x) imw_num(x), expand = ggplot2::expansion(mult = c(0, 0.14))) +
-    ggplot2::labs(x = "Missed children", y = NULL) +
-    ggplot2::theme_minimal(base_size = 12) +
-    ggplot2::theme(panel.grid.major.y = ggplot2::element_blank(), panel.grid.minor = ggplot2::element_blank(), panel.grid.major.x = ggplot2::element_line(colour = "#E8ECF0"),
-                   axis.text.y = ggplot2::element_text(colour = IMW$ink, size = 12), axis.text.x = ggplot2::element_text(colour = IMW$muted), axis.title.x = ggplot2::element_text(colour = IMW$muted),
-                   plot.margin = ggplot2::margin(6, 16, 8, 10), plot.background = ggplot2::element_rect(fill = "white", colour = NA))
-  lead <- as.character(tbl$type[which.max(tbl$total)])
-  cowplot::plot_grid(imw_head("Operational failure profile", paste0(period_txt, "  |  missed children by the main operational cause of each district-round (top cause per district-round)")), g,
-                     imw_banner(paste0("Largest operational cause of missed children: ", tolower(lead), " (", imw_num(max(tbl$total)), " children).")),
-                     ncol = 1, rel_heights = c(0.55, 4, 0.4))
+  # drawn like the "Operational Failure Profile" chart of the IM Overview tab: plain title, dark blue bars (#003F6B), labels next to the axis line, "10k" ticks, very light grid
+  mx <- max(tbl$total, na.rm = TRUE)
+  kfmt <- function(x) if (mx >= 10000) ifelse(x == 0, "0", paste0(format(x / 1000, trim = TRUE, scientific = FALSE), "k")) else imw_num(x)
+  ggplot2::ggplot(tbl, ggplot2::aes(total, type)) +
+    ggplot2::geom_col(fill = "#003F6B", width = 0.72) +
+    ggplot2::geom_text(ggplot2::aes(label = imw_num(total)), hjust = -0.12, size = 5.2, colour = IMW$ink) +
+    ggplot2::scale_x_continuous(breaks = scales::breaks_pretty(8), labels = kfmt, limits = c(0, mx * 1.25), expand = ggplot2::expansion(mult = c(0, 0))) +
+    ggplot2::scale_y_discrete(expand = ggplot2::expansion(add = 0.5)) +
+    ggplot2::labs(title = "Operational Failure Profile", x = "Missed Children", y = NULL) +
+    ggplot2::theme_minimal(base_size = 14) +
+    ggplot2::theme(plot.title = ggplot2::element_text(colour = IMW$ink, size = 17, margin = ggplot2::margin(b = 12)), plot.title.position = "plot",
+                   panel.grid.major.y = ggplot2::element_blank(), panel.grid.minor = ggplot2::element_blank(), panel.grid.major.x = ggplot2::element_line(colour = "#E9EEF3", linewidth = 0.5),
+                   axis.line.y = ggplot2::element_line(colour = "#2B3A4A", linewidth = 0.5), axis.ticks.y = ggplot2::element_blank(),
+                   axis.text.y = ggplot2::element_text(colour = IMW$ink, size = 14, hjust = 1, margin = ggplot2::margin(r = 8)),
+                   axis.text.x = ggplot2::element_text(colour = IMW$ink, size = 14), axis.title.x = ggplot2::element_text(colour = IMW$ink, size = 17, margin = ggplot2::margin(t = 16)),
+                   plot.margin = ggplot2::margin(14, 24, 14, 18), plot.background = ggplot2::element_rect(fill = "white", colour = NA))
 }
 
 # slide 9: social mobilisation (caregiver awareness) against coverage, by district.
@@ -118,7 +123,8 @@ imw_opfail_fig <- function(df, period_txt) {
 IMW_SM <- list(teal = "#1F7A8C", orange = "#E08A3C", red = "#B83B5E", purple = "#7A5C99", green = "#3D8B6E", dark = "#14454F", ink = "#1A2637", muted = "#66737A", grid = "#E6EDF3")
 
 # a tinted card with rounded corners and a coloured bar on its left (like the cards of the tab): small upper-case title, big number, a wrapped line of detail
-imw_card_sm <- function(label, value, sub, col, wrap = 58) {
+imw_card_sm <- function(label, value, sub, col, wrap = 50) {
+  mm <- imw_card_mm()
   sub <- paste(strwrap(sub, wrap), collapse = "\n")
   ggplot2::ggplot() +
     ggplot2::annotation_custom(grid::roundrectGrob(x = 0.5, y = 0.5, width = 0.985, height = 0.94, r = grid::unit(0.09, "snpc"),
@@ -126,9 +132,9 @@ imw_card_sm <- function(label, value, sub, col, wrap = 58) {
                                xmin = 0, xmax = 1, ymin = 0, ymax = 1) +
     ggplot2::annotation_custom(grid::roundrectGrob(x = 0.0105, y = 0.5, width = 0.021, height = 0.94, r = grid::unit(0.5, "snpc"), gp = grid::gpar(fill = col, col = NA)),
                                xmin = 0, xmax = 1, ymin = 0, ymax = 1) +
-    ggplot2::annotate("text", x = 0.055, y = 0.80, label = toupper(label), hjust = 0, vjust = 0.5, fontface = "bold", size = 2.9, colour = "#3C4B5A") +
-    ggplot2::annotate("text", x = 0.055, y = 0.56, label = value, hjust = 0, vjust = 0.5, fontface = "bold", size = 9.5, colour = col) +
-    ggplot2::annotate("text", x = 0.055, y = 0.30, label = sub, hjust = 0, vjust = 1, size = 3.0, colour = "#4B5A68", lineheight = 1.05) +
+    ggplot2::annotate("text", x = 0.055, y = 0.84, label = toupper(label), hjust = 0, vjust = 0.5, fontface = "bold", size = mm[["label"]], colour = "#5F6F73") +
+    ggplot2::annotate("text", x = 0.055, y = 0.62, label = value, hjust = 0, vjust = 0.5, fontface = "bold", size = mm[["value"]], colour = col) +
+    ggplot2::annotate("text", x = 0.055, y = 0.40, label = sub, hjust = 0, vjust = 1, size = mm[["sub"]], colour = IMW$ink, lineheight = 0.95) +
     ggplot2::coord_cartesian(xlim = c(0, 1), ylim = c(0, 1), expand = FALSE) + ggplot2::theme_void() + ggplot2::theme(plot.margin = ggplot2::margin(2, 4, 2, 4))
 }
 imw_head_sm <- function(title, sub) {
@@ -185,10 +191,10 @@ imw_sm_fig <- function(df, period_txt) {
     ggplot2::guides(fill = ggplot2::guide_legend(nrow = 1, override.aes = list(size = c(3.4, 2.6, 3.4, 2.4), alpha = 1)))
   low <- s[s$awareness_rate < 0.80, ]
   topc <- if (nrow(low) && "country" %in% names(low)) head(sort(table(im_nice_name(low$country)), decreasing = TRUE), 4) else NULL
-  top_txt <- if (!is.null(topc) && length(topc)) paste(strwrap(paste0(names(topc), " (", as.integer(topc), ")", collapse = "  ·  "), 60), collapse = "\n") else ""
+  top_txt <- if (!is.null(topc) && length(topc)) paste(strwrap(paste0(names(topc), " (", as.integer(topc), ")", collapse = "  ·  "), 50), collapse = "\n") else ""
   top_fig <- ggplot2::ggplot() +
-    ggplot2::annotate("text", x = 0.012, y = 0.88, hjust = 0, vjust = 1, fontface = "bold", size = 3.5, colour = IMW_SM$ink, label = if (nzchar(top_txt)) "Most low-awareness districts:" else "") +
-    ggplot2::annotate("text", x = 0.012, y = 0.60, hjust = 0, vjust = 1, size = 3.5, colour = IMW_SM$ink, lineheight = 1.1, label = top_txt) +
+    ggplot2::annotate("text", x = 0.012, y = 0.88, hjust = 0, vjust = 1, fontface = "bold", size = imw_card_mm()[["sub"]], colour = IMW_SM$ink, label = if (nzchar(top_txt)) "Most low-awareness districts:" else "") +
+    ggplot2::annotate("text", x = 0.012, y = 0.62, hjust = 0, vjust = 1, size = imw_card_mm()[["sub"]], colour = IMW_SM$ink, lineheight = 1.0, label = top_txt) +
     ggplot2::coord_cartesian(xlim = c(0, 1), ylim = c(0, 1), expand = FALSE) + ggplot2::theme_void()
   side <- cowplot::plot_grid(
     imw_card_sm("High awareness + good coverage", pc(q(Q[4])), paste0(format(q(Q[4]), big.mark = ","), " of ", format(n, big.mark = ","), " districts"), IMW_SM$green),

@@ -209,13 +209,14 @@ lq_banner_text <- function(s) {
 lq_cards_row_gg <- function(label, value, sub, col) {
   C <- REFUSAL_COL
   n <- length(label)
+  csz <- if (isTRUE(get0("SLM_COMPACT", ifnotfound = FALSE))) get0("SLM_CARD_MM", ifnotfound = c(label = lqs(2.8), value = lqs(7), sub = lqs(2.7))) else c(label = lqs(2.8), value = lqs(7), sub = lqs(2.7))
   cd <- data.frame(x0 = seq_len(n) - 1, x1 = seq_len(n), label = label, value = value, sub = sub, col = col, stringsAsFactors = FALSE)
   ggplot2::ggplot(cd) +
     ggplot2::geom_rect(ggplot2::aes(xmin = x0 + 0.02, xmax = x1 - 0.02, ymin = 0.06, ymax = 0.94), fill = "white", colour = "#E3E8E1") +
     ggplot2::geom_rect(ggplot2::aes(xmin = x0 + 0.02, xmax = x0 + 0.032, ymin = 0.06, ymax = 0.94, fill = col)) +
-    ggplot2::geom_text(ggplot2::aes(x0 + 0.06, 0.80, label = toupper(label)), hjust = 0, size = lqs(2.8), fontface = "bold", colour = C$muted) +
-    ggplot2::geom_text(ggplot2::aes(x0 + 0.06, 0.55, label = value), hjust = 0, size = lqs(7), fontface = "bold", colour = C$navy) +
-    ggplot2::geom_text(ggplot2::aes(x0 + 0.06, 0.24, label = sub), hjust = 0, vjust = 0.5, size = lqs(2.7), colour = C$text, lineheight = 0.95) +
+    ggplot2::geom_text(ggplot2::aes(x0 + 0.06, 0.80, label = toupper(label)), hjust = 0, size = csz[["label"]], fontface = "bold", colour = C$muted) +
+    ggplot2::geom_text(ggplot2::aes(x0 + 0.06, 0.55, label = value), hjust = 0, size = csz[["value"]], fontface = "bold", colour = C$navy) +
+    ggplot2::geom_text(ggplot2::aes(x0 + 0.06, 0.24, label = sub), hjust = 0, vjust = 0.5, size = csz[["sub"]], colour = C$text, lineheight = 0.95) +
     ggplot2::scale_fill_identity() + ggplot2::scale_colour_identity() +
     ggplot2::coord_cartesian(xlim = c(0, n), ylim = c(0, 1), expand = FALSE) +
     ggplot2::theme_void() +
