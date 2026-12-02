@@ -155,6 +155,31 @@ wkd_figures <- function(rl, months = WKD_MONTHS, progress = function(msg, frac) 
   list(figs = figs, failures = failures, notes = notes)
 }
 
+# ---- editable slides: the same proportions as the picture ------------------------------------------------------------------
+# A picture is drawn on the canvas (18 in) and shrunk onto the slide, which also shrinks its text (x 13.13 / 18). An editable figure is drawn by rvg at the size it is given, with the
+# text at its real point size, so on the slide the text would come out 18 / 13.13 = 1.37 times too big next to the chart. The figure is therefore drawn at the CANVAS size and then the
+# group of shapes is shrunk onto the slide: its frame is set to the slide size (the children follow), and every text size, line width, text inset and line spacing in the group is
+# multiplied by the same factor, so the editable slide has exactly the proportions of the picture. (Sizes stay normal PowerPoint values: text of 11 pt, 8 pt, ...)
+wkd_shrink_group <- function(sl, sc, left, top, w, h, cw, ch) {
+  grps <- xml2::xml_find_all(sl, "/p:sld/p:cSld/p:spTree/p:grpSp")
+  if (!length(grps)) return(FALSE)
+  g <- grps[[length(grps)]]
+  x <- xml2::xml_find_first(g, "./*[local-name()='grpSpPr']/*[local-name()='xfrm']")
+  if (inherits(x, "xml_missing")) return(FALSE)
+  emu <- function(v) as.character(round(v * 914400))
+  put <- function(tag, a, b, nm) { nd <- xml2::xml_find_first(x, paste0("./*[local-name()='", tag, "']")); xml2::xml_set_attr(nd, nm[1], emu(a)); xml2::xml_set_attr(nd, nm[2], emu(b)) }
+  put("off", left, top, c("x", "y")); put("ext", w, h, c("cx", "cy")); put("chOff", 0, 0, c("x", "y")); put("chExt", cw, ch, c("cx", "cy"))
+  scale_attr <- function(xp, attr, minv = 0) for (nd in xml2::xml_find_all(g, xp)) {
+    v <- suppressWarnings(as.numeric(xml2::xml_attr(nd, attr)))
+    if (!is.na(v)) xml2::xml_set_attr(nd, attr, as.character(max(minv, round(v * sc))))
+  }
+  scale_attr(".//*[local-name()='rPr' or local-name()='defRPr' or local-name()='endParaRPr'][@sz]", "sz", 100)
+  scale_attr(".//*[local-name()='ln'][@w]", "w")
+  for (a in c("lIns", "tIns", "rIns", "bIns")) scale_attr(paste0(".//*[local-name()='bodyPr'][@", a, "]"), a)
+  scale_attr(".//*[local-name()='spcPts'][@val]", "val")
+  TRUE
+}
+
 # ---- 3. the deck --------------------------------------------------------------------------------------------------------
 # One figure per slide of the template, in order. The slide keeps its title bar and its AFRO-SIA_DASBOARD link; last week's pictures are removed first.
 wkd_assemble <- function(figs, out_file, template = WKD_TEMPLATE, box = WKD_BOX, editable = FALSE) {
@@ -181,7 +206,12 @@ wkd_assemble <- function(figs, out_file, template = WKD_TEMPLATE, box = WKD_BOX,
       if (isTRUE(fg$points > WKD_VECTOR_MAX_POINTS)) {
         notes <- c(notes, sprintf("%s: kept as a picture (%s drawing points, too many for an editable slide; maps stay pictures)", lab, format(round(fg$points), big.mark = ",")))
       } else {
-        done <- tryCatch({ pres <- officer::ph_with(pres, rvg::dml(ggobj = cowplot::ggdraw(fg$grob)), location = loc); TRUE },
+        done <- tryCatch({
+          # drawn at the canvas size, then shrunk onto the slide with its text (wkd_shrink_group)
+          pres <- officer::ph_with(pres, rvg::dml(ggobj = cowplot::ggdraw(fg$grob)), location = officer::ph_location(left = 0, top = 0, width = fg$w, height = fg$h))
+          if (!wkd_shrink_group(pres$slide$get_slide(i)$get(), w / fg$w, box$left + (box$width - w) / 2, box$top + (box$height - h) / 2, w, h, fg$w, fg$h))
+            stop("the editable shapes were not found in the slide")
+          TRUE },
                          error = function(e) { notes <<- c(notes, sprintf("%s: editable shapes failed (%s), picture used", lab, conditionMessage(e))); FALSE })
       }
     }
