@@ -7434,6 +7434,7 @@ ui_for_block <- function() dashboardPage(
                   tags$p(class = "text-muted", "One click reads the latest data files, redraws every slide and prepares the PowerPoint, which has the layout of the SIA weekly update. It takes a minute or two. The slide settings below do not apply to this deck.")
                 ),
                 column(5,
+                  checkboxInput("weekly_editable", "Editable shapes instead of pictures (charts and text can be edited in PowerPoint; maps stay pictures)", value = FALSE),
                   actionButton("weekly_build", "Refresh data and build the weekly deck",
                                icon = icon("sync"), class = "btn-primary-custom",
                                style = "width:100%; font-weight:bold;"),
@@ -14990,7 +14991,7 @@ server <- function(input, output, session) {
     res <- NULL
     withProgress(message = "Weekly technical meeting deck", value = 0, {
       res <- tryCatch(
-        wkd_build(out_file = file.path(tempdir(), paste0("weekly_deck_", format(Sys.time(), "%H%M%S"), ".pptx")),
+        wkd_build(out_file = file.path(tempdir(), paste0("weekly_deck_", format(Sys.time(), "%H%M%S"), ".pptx")), editable = isTRUE(input$weekly_editable),
                   progress = function(msg, frac) setProgress(value = min(max(frac, 0), 1), detail = msg)),
         error = function(e) list(error = conditionMessage(e)))
     })

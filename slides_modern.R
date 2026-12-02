@@ -127,7 +127,22 @@ slm_build <- function(key, ctx) {
     fig$w <- cw
   } else fig$h <- min(fig$h, if (is.null(ctx$hmax)) 6.4 else ctx$hmax)
   fig$png <- slm_png(fig, dpi = if (is.null(ctx$dpi)) 150 else ctx$dpi)
+  if (isTRUE(ctx$editable)) { gg <- slm_grob(fig$plot); if (!is.null(gg)) { fig$grob <- gg$grob; fig$points <- gg$points } }
   fig
+}
+
+# Editable slides: the finished chart as a grob, built NOW (while slide mode and the text scale are on), and the number of drawing points in it (a map holds tens of thousands,
+# a bar chart a few hundred). wkd_assemble() puts a grob in the slide as native PowerPoint shapes (package rvg) when the owner asks for editable slides.
+slm_grob_points <- function(g) {
+  if (inherits(g, "gtable")) return(sum(vapply(g$grobs, slm_grob_points, numeric(1))))
+  if (inherits(g, "gTree")) return(sum(vapply(as.list(g$children), slm_grob_points, numeric(1))))
+  n <- tryCatch(length(g$x), error = function(e) 0L)
+  if (is.numeric(n) && length(n) == 1) as.numeric(n) else 0
+}
+slm_grob <- function(plot) {
+  g <- tryCatch(if (inherits(plot, "patchwork")) patchwork::patchworkGrob(plot) else ggplot2::ggplotGrob(plot), error = function(e) NULL)
+  if (is.null(g)) return(NULL)
+  list(grob = g, points = tryCatch(slm_grob_points(g), error = function(e) 0))
 }
 
 # PNG of a figure (the same device settings as the slide builder)

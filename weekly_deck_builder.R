@@ -21,6 +21,10 @@ WKD_DPI      <- 200
 # The scope maps for the slide: the dashboard puts the legend to the right of each map, which leaves a map only as wide as half its panel. On the slide the 12 monthly maps
 # are laid out in 6 columns x 2 rows and each legend sits INSIDE its map, in the empty ocean at the bottom left, so every map gets the whole width of its cell.
 WKD_SCOPE_COLS <- 6L
+# Editable slides (option of the button): a figure is put in the slide as native PowerPoint shapes and text (package rvg) instead of a picture. A figure with more drawing points
+# than this (the maps: thousands of district outlines) stays a picture, otherwise the slide would be too heavy to open.
+WKD_VECTOR_MAX_POINTS <- 40000
+wkd_vector_available <- function() requireNamespace("rvg", quietly = TRUE) && requireNamespace("cowplot", quietly = TRUE)
 wkd_scope_plot <- function(r) {
   mp <- r$month_plots
   if (length(mp) < 2) return(r$plot)
@@ -103,7 +107,7 @@ wkd_png <- function(plot, w, h, dpi = WKD_DPI) {
 }
 
 # returns list(figs = list of list(title, png, w, h) or NULL per slide, failures = character)
-wkd_figures <- function(rl, months = WKD_MONTHS, progress = function(msg, frac) NULL, block = NULL, countries = NULL) {
+wkd_figures <- function(rl, months = WKD_MONTHS, progress = function(msg, frac) NULL, block = NULL, countries = NULL, editable = FALSE) {
   failures <- character(0); figs <- list(); notes <- character(0)
   keys <- SLM_WEEKLY; n <- length(keys)
   geo_args <- list(block_selection = block, country_selection = countries, province_selection = NULL, district_selection = NULL)
@@ -118,7 +122,7 @@ wkd_figures <- function(rl, months = WKD_MONTHS, progress = function(msg, frac) 
   }
   ctx <- list(dat = rl$dat, admin_data = rl$admin_data, afro_blocks = get0("afro_blocks"), months = months, years = NULL, block = block, countries = countries,
               provinces = NULL, districts = NULL, geo_args = geo_args, lookups = lookups,
-              hmax = wkd_canvas_h(13), canvas = WKD_CANVAS, dpi = WKD_DPI)   # slm_build: canvas width per figure, height of a tall figure = the shape of the slide area, resolution
+              hmax = wkd_canvas_h(13), canvas = WKD_CANVAS, dpi = WKD_DPI, editable = editable)   # slm_build: canvas width per figure, height of a tall figure = the shape of the slide area, resolution
   label_of <- function(k) if (identical(k, "scope")) "SIA scope" else SLM_LABELS[[k]]
   for (i in seq_along(keys)) {
     k <- keys[i]
@@ -133,15 +137,18 @@ wkd_figures <- function(rl, months = WKD_MONTHS, progress = function(msg, frac) 
           chk <- tryCatch(eval(quote(tsz(10)), environment(generate_scope_plots_app)), error = function(e) NA_real_)
           notes <<- c(notes, sprintf("Scope slide text: the map text was drawn at %s%% of the dashboard's original size (target %d%%)", if (is.na(chk)) "?" else round(10 * chk), round(100 * WKD_SCOPE_TEXT)))
           cw <- wkd_canvas_w("scope")
-          list(png = wkd_png(wkd_scope_plot(r), cw, wkd_canvas_h(cw)), w = cw, h = wkd_canvas_h(cw))       # the 12 maps (6 x 2, legends inside) drawn at the shape of the slide
+          sp <- wkd_scope_plot(r)
+          gg <- if (editable) slm_grob(sp) else NULL
+          list(png = wkd_png(sp, cw, wkd_canvas_h(cw)), w = cw, h = wkd_canvas_h(cw), grob = gg$grob, points = gg$points)       # the 12 maps (6 x 2, legends inside) drawn at the shape of the slide
         })
       } else {
         if (k %in% c("m_im_cards", "m_im_cv95", "m_im_opfail", "m_im_sm") && is.null(ctx$im_df))
           ctx$im_df <- tryCatch(slm_im_df(ctx), error = function(e) NULL)       # once, for the four IM slides
         r <- slm_build(k, ctx)
-        list(png = slm_png(r), w = r$w, h = r$h)
+        list(png = slm_png(r), w = r$w, h = r$h, grob = r$grob, points = r$points)
       }
     }, error = function(e) { failures <<- c(failures, paste0(label_of(k), ": ", conditionMessage(e))); NULL })
+    if (!is.null(fig)) fig$label <- label_of(k)
     figs[i] <- list(fig)
   }
   progress("Done", 1)
@@ -150,7 +157,11 @@ wkd_figures <- function(rl, months = WKD_MONTHS, progress = function(msg, frac) 
 
 # ---- 3. the deck --------------------------------------------------------------------------------------------------------
 # One figure per slide of the template, in order. The slide keeps its title bar and its AFRO-SIA_DASBOARD link; last week's pictures are removed first.
-wkd_assemble <- function(figs, out_file, template = WKD_TEMPLATE, box = WKD_BOX) {
+wkd_assemble <- function(figs, out_file, template = WKD_TEMPLATE, box = WKD_BOX, editable = FALSE) {
+  notes <- character(0)
+  if (editable && !wkd_vector_available()) {
+    notes <- c(notes, "Editable shapes need the R packages rvg and cowplot (install.packages(\"rvg\")): this deck was built with pictures."); editable <- FALSE
+  }
   pres <- officer::read_pptx(template)
   slots <- length(pres)
   for (i in seq_len(slots)) {
@@ -163,24 +174,34 @@ wkd_assemble <- function(figs, out_file, template = WKD_TEMPLATE, box = WKD_BOX)
       next
     }
     sc <- min(box$width / fg$w, box$height / fg$h); w <- fg$w * sc; h <- fg$h * sc
-    pres <- officer::ph_with(pres, officer::external_img(fg$png, width = w, height = h, unit = "in"),
-                             location = officer::ph_location(left = box$left + (box$width - w) / 2, top = box$top + (box$height - h) / 2, width = w, height = h))
+    loc <- officer::ph_location(left = box$left + (box$width - w) / 2, top = box$top + (box$height - h) / 2, width = w, height = h)
+    done <- FALSE
+    if (editable && !is.null(fg$grob)) {
+      lab <- if (!is.null(fg$label)) fg$label else paste("Slide", i)
+      if (isTRUE(fg$points > WKD_VECTOR_MAX_POINTS)) {
+        notes <- c(notes, sprintf("%s: kept as a picture (%s drawing points, too many for an editable slide; maps stay pictures)", lab, format(round(fg$points), big.mark = ",")))
+      } else {
+        done <- tryCatch({ pres <- officer::ph_with(pres, rvg::dml(ggobj = cowplot::ggdraw(fg$grob)), location = loc); TRUE },
+                         error = function(e) { notes <<- c(notes, sprintf("%s: editable shapes failed (%s), picture used", lab, conditionMessage(e))); FALSE })
+      }
+    }
+    if (!done) pres <- officer::ph_with(pres, officer::external_img(fg$png, width = w, height = h, unit = "in"), location = loc)
   }
   print(pres, target = out_file)
-  invisible(out_file)
+  list(file = out_file, notes = notes, editable = editable)
 }
 
 # ---- 4. everything in one call (used by the button) ----------------------------------------------------------------------
 # progress(msg, fraction) is called as the work goes on. Returns list(file, built, total, failures, fresh, notes, built_at, months).
-wkd_build <- function(out_file = tempfile(fileext = ".pptx"), months = WKD_MONTHS, reload = TRUE, progress = function(msg, frac) NULL, block = NULL, countries = NULL, template = WKD_TEMPLATE) {
+wkd_build <- function(out_file = tempfile(fileext = ".pptx"), months = WKD_MONTHS, reload = TRUE, progress = function(msg, frac) NULL, block = NULL, countries = NULL, template = WKD_TEMPLATE, editable = FALSE) {
   if (!wkd_available()) stop("the weekly deck cannot be built here: the template (", WKD_TEMPLATE, "), officer or the slide figures (slides_modern.R) are missing")
   progress("Reading the latest data files", 0)
   rl <- if (isTRUE(reload)) wkd_reload() else list(dat = get("dat"), scope = get0("scope"),
                                                     admin_data = get0("admin_data"), files = list(), notes = character(0))
-  fg <- wkd_figures(rl, months = months, progress = function(msg, frac) progress(msg, 0.05 + 0.85 * frac), block = block, countries = countries)
+  fg <- wkd_figures(rl, months = months, progress = function(msg, frac) progress(msg, 0.05 + 0.85 * frac), block = block, countries = countries, editable = editable)
   progress("Putting the slides in the deck", 0.92)
-  wkd_assemble(fg$figs, out_file, template = template)
+  asm <- wkd_assemble(fg$figs, out_file, template = template, editable = editable)
   progress("Ready", 1)
   list(file = out_file, built = sum(!vapply(fg$figs, is.null, logical(1))), total = length(fg$figs), failures = fg$failures,
-       fresh = wkd_freshness(rl), notes = c(rl$notes, fg$notes), built_at = Sys.time(), months = months)
+       fresh = wkd_freshness(rl), notes = c(rl$notes, fg$notes, asm$notes), editable = asm$editable, built_at = Sys.time(), months = months)
 }
