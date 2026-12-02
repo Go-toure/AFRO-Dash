@@ -112,7 +112,38 @@ imw_opfail_fig <- function(df, period_txt) {
                      ncol = 1, rel_heights = c(0.55, 4, 0.4))
 }
 
-# slide 9: social mobilisation (caregiver awareness) against coverage, by district
+# slide 9: social mobilisation (caregiver awareness) against coverage, by district.
+# Drawn like the card of the IM Overview tab (the PNG of its "Social mobilisation vs coverage" capture): the four labelled quadrants with their counts, the CV target and awareness
+# threshold lines with their labels, the 20% axis ticks, light grid, the three tinted cards with the same wording, and the dark teal advocacy banner.
+IMW_SM <- list(teal = "#1F7A8C", orange = "#E08A3C", red = "#B83B5E", purple = "#7A5C99", green = "#3D8B6E", dark = "#14454F", ink = "#1A2637", muted = "#66737A", grid = "#E6EDF3")
+
+# a tinted card with rounded corners and a coloured bar on its left (like the cards of the tab): small upper-case title, big number, a wrapped line of detail
+imw_card_sm <- function(label, value, sub, col, wrap = 58) {
+  sub <- paste(strwrap(sub, wrap), collapse = "\n")
+  ggplot2::ggplot() +
+    ggplot2::annotation_custom(grid::roundrectGrob(x = 0.5, y = 0.5, width = 0.985, height = 0.94, r = grid::unit(0.09, "snpc"),
+                                                    gp = grid::gpar(fill = grDevices::adjustcolor(col, 0.07), col = grDevices::adjustcolor(col, 0.30), lwd = 1.1)),
+                               xmin = 0, xmax = 1, ymin = 0, ymax = 1) +
+    ggplot2::annotation_custom(grid::roundrectGrob(x = 0.0105, y = 0.5, width = 0.021, height = 0.94, r = grid::unit(0.5, "snpc"), gp = grid::gpar(fill = col, col = NA)),
+                               xmin = 0, xmax = 1, ymin = 0, ymax = 1) +
+    ggplot2::annotate("text", x = 0.055, y = 0.80, label = toupper(label), hjust = 0, vjust = 0.5, fontface = "bold", size = 2.9, colour = "#3C4B5A") +
+    ggplot2::annotate("text", x = 0.055, y = 0.56, label = value, hjust = 0, vjust = 0.5, fontface = "bold", size = 9.5, colour = col) +
+    ggplot2::annotate("text", x = 0.055, y = 0.30, label = sub, hjust = 0, vjust = 1, size = 3.0, colour = "#4B5A68", lineheight = 1.05) +
+    ggplot2::coord_cartesian(xlim = c(0, 1), ylim = c(0, 1), expand = FALSE) + ggplot2::theme_void() + ggplot2::theme(plot.margin = ggplot2::margin(2, 4, 2, 4))
+}
+imw_head_sm <- function(title, sub) {
+  ggplot2::ggplot() +
+    ggplot2::annotate("text", x = 0, y = 0.70, label = title, hjust = 0, fontface = "bold", size = 6.2, colour = IMW_SM$ink) +
+    ggplot2::annotate("text", x = 0, y = 0.20, label = sub, hjust = 0, fontface = "italic", size = 3.7, colour = "#55636F") +
+    ggplot2::coord_cartesian(xlim = c(0, 1), ylim = c(0, 1), expand = FALSE) + ggplot2::theme_void() + ggplot2::theme(plot.margin = ggplot2::margin(8, 12, 2, 12))
+}
+imw_banner_sm <- function(txt) {
+  ggplot2::ggplot() +
+    ggplot2::annotation_custom(grid::roundrectGrob(x = 0.5, y = 0.5, width = 1, height = 1, r = grid::unit(0.28, "snpc"), gp = grid::gpar(fill = IMW_SM$dark, col = NA)), xmin = 0, xmax = 1, ymin = 0, ymax = 1) +
+    ggplot2::annotate("text", x = 0.012, y = 0.5, label = txt, hjust = 0, fontface = "bold", size = 4.6, colour = "white") +
+    ggplot2::coord_cartesian(xlim = c(0, 1), ylim = c(0, 1), expand = FALSE) + ggplot2::theme_void() + ggplot2::theme(plot.margin = ggplot2::margin(2, 12, 8, 12))
+}
+
 imw_sm_fig <- function(df, period_txt) {
   dfr <- ims_with_risk(df)
   if (!"awareness_rate" %in% names(dfr) || all(is.na(dfr$awareness_rate))) stop("no awareness data")
@@ -122,31 +153,52 @@ imw_sm_fig <- function(df, period_txt) {
     cv_d = sum(as.numeric(u5_fm), na.rm = TRUE) / pmax(sum(as.numeric(u5_present), na.rm = TRUE), 1), awareness_rate = mean(awareness_rate, na.rm = TRUE),
     missed_child = sum(as.numeric(missed_child), na.rm = TRUE), .groups = "drop")
   s <- dplyr::filter(s, is.finite(awareness_rate), is.finite(cv_d))
-  s$quadrant <- dplyr::case_when(s$awareness_rate < 0.80 & s$cv_d < 0.90 ~ "Low awareness + low coverage", s$awareness_rate < 0.80 & s$cv_d >= 0.90 ~ "Low awareness but acceptable coverage",
-                                 s$awareness_rate >= 0.80 & s$cv_d < 0.90 ~ "High awareness but low coverage", TRUE ~ "High awareness + good coverage")
-  cols <- c("Low awareness + low coverage" = IMW$red, "Low awareness but acceptable coverage" = IMW$orange, "High awareness but low coverage" = IMW$purple, "High awareness + good coverage" = IMW$teal)
+  Q <- c("Low awareness + low coverage", "Low awareness but acceptable coverage", "High awareness but low coverage", "High awareness + good coverage")   # the order of the legend of the tab
+  cols <- stats::setNames(c(IMW_SM$red, IMW_SM$orange, IMW_SM$purple, IMW_SM$teal), Q)
+  s$quadrant <- Q[dplyr::case_when(s$awareness_rate < 0.80 & s$cv_d < 0.90 ~ 1L, s$awareness_rate < 0.80 & s$cv_d >= 0.90 ~ 2L, s$awareness_rate >= 0.80 & s$cv_d < 0.90 ~ 3L, TRUE ~ 4L)]
+  s$quadrant <- factor(s$quadrant, levels = Q)
   s$sz <- pmax(pmin(sqrt(s$missed_child + 1) * 0.9, 15), 4.5)
   n <- nrow(s); q <- function(x) sum(s$quadrant == x)
   pc <- function(x) { v <- 100 * x / n; if (v < 10) sprintf("%.1f%%", v) else sprintf("%.0f%%", v) }
-  set.seed(1); sp <- s[sample.int(n, min(n, 2500)), ]
-  g <- ggplot2::ggplot(sp, ggplot2::aes(awareness_rate, cv_d, colour = quadrant, size = sz)) +
-    ggplot2::geom_vline(xintercept = 0.8, linetype = "dashed", colour = "#9AA5B1") + ggplot2::geom_hline(yintercept = 0.9, linetype = "dashed", colour = "#9AA5B1") +
-    ggplot2::geom_point(alpha = 0.7) + ggplot2::scale_colour_manual(values = cols, name = NULL) + ggplot2::scale_size_continuous(range = c(1.2, 5), guide = "none") +
-    ggplot2::scale_x_continuous(labels = scales::percent_format(accuracy = 1), limits = c(-0.02, 1.05)) + ggplot2::scale_y_continuous(labels = scales::percent_format(accuracy = 1)) +
+  set.seed(1); sp <- s[sample.int(n, min(n, 2000)), ]
+  sp <- sp[order(sp$quadrant), ]                                    # one layer per quadrant in the order of the legend: the good-coverage dots are drawn last
+  lab <- function(x, y, qq) ggplot2::annotate("label", x = x, y = y, parse = TRUE, label = sprintf("atop(bold('%s'), '%s areas')", qq, format(q(qq), big.mark = ",")),
+                                              colour = cols[[qq]], fill = grDevices::adjustcolor("white", 0.85), label.size = 0.45, label.r = grid::unit(0, "pt"), label.padding = grid::unit(0.38, "lines"), size = 3.6)
+  g <- ggplot2::ggplot(sp, ggplot2::aes(awareness_rate, cv_d)) +
+    ggplot2::geom_vline(xintercept = 0.8, linetype = "dashed", colour = IMW_SM$muted, linewidth = 0.45) +
+    ggplot2::geom_hline(yintercept = 0.9, linetype = "dashed", colour = IMW_SM$muted, linewidth = 0.45) +
+    ggplot2::geom_point(ggplot2::aes(fill = quadrant, size = sz), shape = 21, colour = "white", stroke = 0.3, alpha = 0.78) +
+    ggplot2::scale_fill_manual(values = cols, breaks = Q, drop = FALSE, name = NULL) + ggplot2::scale_size_continuous(range = c(0.8, 5.2), guide = "none") +
+    lab(0.39, 1.075, Q[2]) + lab(0.92, 1.075, Q[4]) + lab(0.39, 0.48, Q[1]) + lab(0.92, 0.48, Q[3]) +
+    ggplot2::annotate("text", x = 0.782, y = 0.20, label = "Awareness threshold: 80%", angle = 90, colour = IMW_SM$muted, size = 3.2, hjust = 0.5, vjust = 0.5) +
+    ggplot2::annotate("text", x = 0.01, y = 0.875, label = "CV target: 90%", hjust = 0, colour = IMW_SM$muted, size = 3.2) +
+    ggplot2::scale_x_continuous(breaks = seq(0, 1, 0.2), labels = scales::percent_format(accuracy = 1)) +
+    ggplot2::scale_y_continuous(breaks = seq(0, 1, 0.2), labels = scales::percent_format(accuracy = 1)) +
+    ggplot2::coord_cartesian(xlim = c(-0.02, 1.05), ylim = c(-0.02, 1.13), expand = FALSE) +
     ggplot2::labs(x = "Caregiver awareness rate (%)", y = "Vaccination coverage, IM (%)") +
-    ggplot2::theme_minimal(base_size = 11) + ggplot2::theme(legend.position = "bottom", panel.grid.minor = ggplot2::element_blank(), plot.background = ggplot2::element_rect(fill = "white", colour = NA),
-                                                         axis.title = ggplot2::element_text(colour = IMW$muted), plot.margin = ggplot2::margin(6, 8, 6, 10)) +
-    ggplot2::guides(colour = ggplot2::guide_legend(nrow = 2, override.aes = list(size = 3, alpha = 1)))
+    ggplot2::theme_minimal(base_size = 11) +
+    ggplot2::theme(legend.position = "bottom", legend.text = ggplot2::element_text(colour = IMW_SM$ink, size = 9.5), legend.spacing.x = grid::unit(10, "pt"),
+                   panel.grid.minor = ggplot2::element_blank(), panel.grid.major = ggplot2::element_line(colour = IMW_SM$grid, linewidth = 0.4),
+                   plot.background = ggplot2::element_rect(fill = "white", colour = NA),
+                   axis.title = ggplot2::element_text(colour = IMW_SM$ink, size = 10.5), axis.text = ggplot2::element_text(colour = "#3C4B5A", size = 9),
+                   plot.margin = ggplot2::margin(6, 8, 4, 8)) +
+    ggplot2::guides(fill = ggplot2::guide_legend(nrow = 1, override.aes = list(size = c(3.4, 2.6, 3.4, 2.4), alpha = 1)))
   low <- s[s$awareness_rate < 0.80, ]
   topc <- if (nrow(low) && "country" %in% names(low)) head(sort(table(im_nice_name(low$country)), decreasing = TRUE), 4) else NULL
+  top_txt <- if (!is.null(topc) && length(topc)) paste(strwrap(paste0(names(topc), " (", as.integer(topc), ")", collapse = "  ·  "), 60), collapse = "\n") else ""
+  top_fig <- ggplot2::ggplot() +
+    ggplot2::annotate("text", x = 0.012, y = 0.88, hjust = 0, vjust = 1, fontface = "bold", size = 3.5, colour = IMW_SM$ink, label = if (nzchar(top_txt)) "Most low-awareness districts:" else "") +
+    ggplot2::annotate("text", x = 0.012, y = 0.60, hjust = 0, vjust = 1, size = 3.5, colour = IMW_SM$ink, lineheight = 1.1, label = top_txt) +
+    ggplot2::coord_cartesian(xlim = c(0, 1), ylim = c(0, 1), expand = FALSE) + ggplot2::theme_void()
   side <- cowplot::plot_grid(
-    imw_card(pc(q("High awareness + good coverage")), "High awareness and good coverage", paste0(imw_num(q("High awareness + good coverage")), " of ", imw_num(n), " districts"), "#3D8B6E", 7, 6),
-    imw_card(pc(q("Low awareness + low coverage")), "Low awareness and low coverage", paste0(imw_num(q("Low awareness + low coverage")), " districts: priority for social mobilisation"), IMW$red, 7, 6),
-    imw_card(pc(q("High awareness but low coverage")), "High awareness but low coverage", paste0(imw_num(q("High awareness but low coverage")), " districts: check operations and microplans"), IMW$purple, 7, 6),
-    ggplot2::ggplot() + ggplot2::annotate("text", x = 0, y = 0.5, hjust = 0, size = 3.1, colour = IMW$ink, label = if (!is.null(topc)) paste(strwrap(paste0("Most low-awareness districts: ", paste0(names(topc), " (", as.integer(topc), ")", collapse = ", ")), 34), collapse = "\n") else "") +
-      ggplot2::coord_cartesian(xlim = c(0, 1), ylim = c(0, 1), expand = FALSE) + ggplot2::theme_void(),
-    ncol = 1, rel_heights = c(1, 1, 1, 0.7))
-  body <- cowplot::plot_grid(g, side, nrow = 1, rel_widths = c(3, 1.15))
-  cowplot::plot_grid(imw_head("Social mobilisation vs coverage", paste0("Caregiver awareness and monitored coverage by district  |  ", imw_period(df), "  (", imw_num(n), " districts)")), body,
-                     imw_banner("Advocacy: intensify pre-campaign mobilisation where awareness is below 80%."), ncol = 1, rel_heights = c(0.55, 4, 0.4))
+    imw_card_sm("High awareness + good coverage", pc(q(Q[4])), paste0(format(q(Q[4]), big.mark = ","), " of ", format(n, big.mark = ","), " districts"), IMW_SM$green),
+    imw_card_sm("Low awareness and low coverage", pc(q(Q[1])), paste0(format(q(Q[1]), big.mark = ","), " of ", format(n, big.mark = ","), " districts (awareness below 80%, coverage below 90%): priority for social mobilisation"), IMW_SM$red),
+    imw_card_sm("High awareness but low coverage", pc(q(Q[3])), paste0(format(q(Q[3]), big.mark = ","), " of ", format(n, big.mark = ","), " districts (awareness 80% or more, coverage below 90%): check operations and microplans"), IMW_SM$purple),
+    top_fig, ncol = 1, rel_heights = c(1, 1.12, 1.12, 0.8))
+  body <- cowplot::plot_grid(g, side, nrow = 1, rel_widths = c(2.05, 1))
+  a <- tryCatch({ d <- suppressWarnings(as.Date(df[[intersect(c("round_start_date", "start_date_im_end", "start_date"), names(df))[1]]])); d <- d[!is.na(d)]
+                  if (length(d)) { x <- format(min(d), "%B %Y"); y <- format(max(d), "%B %Y"); if (x == y) x else paste(x, "–", y) } else "" }, error = function(e) "")
+  out <- cowplot::plot_grid(imw_head_sm("Social mobilisation vs coverage", paste0("Caregiver awareness and monitored coverage by district", if (nzchar(a)) paste0(", ", a) else "", " (", format(n, big.mark = ","), " districts)")), body,
+                            imw_banner_sm("Advocacy: intensify pre-campaign mobilisation where awareness is below 80%."), ncol = 1, rel_heights = c(0.5, 4, 0.42))
+  cowplot::ggdraw(out) + ggplot2::theme(plot.background = ggplot2::element_rect(fill = "white", colour = "#D5DFE8", linewidth = 0.7))
 }
