@@ -15,7 +15,8 @@ WKD_BOX      <- list(left = 0.10, top = 0.58, width = 13.13, height = 6.30)
 # Text size on the slide. The text of a figure has a fixed size in points, so drawing the figure on a WIDER canvas and fitting that canvas to the slide makes the text
 # smaller relative to the figure (18 in instead of 13 = 72% of the size). Every slide, the Independent Monitoring ones included, is on the same canvas, so the text has the same scale on all ten.
 # Raise a number to make that slide's text smaller, lower it to make it bigger. WKD_DPI keeps the picture sharp: 200 dpi on a canvas of 18 in is about 275 dpi on the slide.
-WKD_CANVAS   <- c(default = 18)                  # one width for all slides; add e.g. m_im_sm = 15 to give one slide its own
+WKD_CANVAS   <- c(default = 18, scope = 15)      # one width for all slides; a slide listed here gets its own: the scope maps are on 15 in, so they are 20% bigger on the slide (text kept at about the same size by WKD_SCOPE_TEXT)
+WKD_SCOPE_TEXT <- 0.85                            # text scale of the scope slide (1 = the dashboard's original sizes): lower = smaller text next to the maps
 WKD_DPI      <- 200
 wkd_canvas_w <- function(key) unname(if (!is.na(WKD_CANVAS[key])) WKD_CANVAS[key] else WKD_CANVAS["default"])
 wkd_canvas_h <- function(w) w * WKD_BOX$height / WKD_BOX$width        # the shape of the slide area on a canvas of width w
@@ -84,10 +85,10 @@ wkd_png <- function(plot, w, h, dpi = WKD_DPI) {
 }
 
 # returns list(figs = list of list(title, png, w, h) or NULL per slide, failures = character)
-wkd_figures <- function(rl, months = WKD_MONTHS, progress = function(msg, frac) NULL) {
+wkd_figures <- function(rl, months = WKD_MONTHS, progress = function(msg, frac) NULL, block = NULL, countries = NULL) {
   failures <- character(0); figs <- list()
   keys <- SLM_WEEKLY; n <- length(keys)
-  geo_args <- list(block_selection = NULL, country_selection = NULL, province_selection = NULL, district_selection = NULL)
+  geo_args <- list(block_selection = block, country_selection = countries, province_selection = NULL, district_selection = NULL)
   lookups  <- list(afro_blocks = get0("afro_blocks"), ist_blocks = get0("ist_blocks"), all_countries = get0("all_countries"),
                    all_provinces = get0("all_provinces"), all_districts = get0("all_districts"),
                    ambiguous_district_pairs = get0("AMBIGUOUS_DISTRICT_PAIRS"))
@@ -97,7 +98,7 @@ wkd_figures <- function(rl, months = WKD_MONTHS, progress = function(msg, frac) 
     nul <- vapply(args, is.null, logical(1)); args <- args[!nul | names(args) %in% keep_null]
     do.call(fn, args)
   }
-  ctx <- list(dat = rl$dat, admin_data = rl$admin_data, afro_blocks = get0("afro_blocks"), months = months, years = NULL, block = NULL, countries = NULL,
+  ctx <- list(dat = rl$dat, admin_data = rl$admin_data, afro_blocks = get0("afro_blocks"), months = months, years = NULL, block = block, countries = countries,
               provinces = NULL, districts = NULL, geo_args = geo_args, lookups = lookups,
               hmax = wkd_canvas_h(13), canvas = WKD_CANVAS, dpi = WKD_DPI)   # slm_build: canvas width per figure, height of a tall figure = the shape of the slide area, resolution
   label_of <- function(k) if (identical(k, "scope")) "SIA scope" else SLM_LABELS[[k]]
@@ -107,7 +108,7 @@ wkd_figures <- function(rl, months = WKD_MONTHS, progress = function(msg, frac) 
     fig <- tryCatch({
       if (identical(k, "scope")) {
         # the same text size as the other slides (1 = the dashboard's original sizes; the app itself shows its charts at 1.4, which makes the text of the map legends too big on a slide)
-        slm_with_text_scale(1, {
+        slm_with_text_scale(WKD_SCOPE_TEXT, {
           r <- call_fn(generate_scope_plots_app, c(list(scope_data = rl$scope), geo_args, list(x_months = months, year_selection = NULL), lookups))
           if (is.null(r$plot)) stop("no scope plot for these data")
           cw <- wkd_canvas_w("scope")
@@ -150,14 +151,14 @@ wkd_assemble <- function(figs, out_file, template = WKD_TEMPLATE, box = WKD_BOX)
 
 # ---- 4. everything in one call (used by the button) ----------------------------------------------------------------------
 # progress(msg, fraction) is called as the work goes on. Returns list(file, built, total, failures, fresh, notes, built_at, months).
-wkd_build <- function(out_file = tempfile(fileext = ".pptx"), months = WKD_MONTHS, reload = TRUE, progress = function(msg, frac) NULL) {
+wkd_build <- function(out_file = tempfile(fileext = ".pptx"), months = WKD_MONTHS, reload = TRUE, progress = function(msg, frac) NULL, block = NULL, countries = NULL, template = WKD_TEMPLATE) {
   if (!wkd_available()) stop("the weekly deck cannot be built here: the template (", WKD_TEMPLATE, "), officer or the slide figures (slides_modern.R) are missing")
   progress("Reading the latest data files", 0)
   rl <- if (isTRUE(reload)) wkd_reload() else list(dat = get("dat"), scope = get0("scope"),
                                                     admin_data = get0("admin_data"), files = list(), notes = character(0))
-  fg <- wkd_figures(rl, months = months, progress = function(msg, frac) progress(msg, 0.05 + 0.85 * frac))
+  fg <- wkd_figures(rl, months = months, progress = function(msg, frac) progress(msg, 0.05 + 0.85 * frac), block = block, countries = countries)
   progress("Putting the slides in the deck", 0.92)
-  wkd_assemble(fg$figs, out_file)
+  wkd_assemble(fg$figs, out_file, template = template)
   progress("Ready", 1)
   list(file = out_file, built = sum(!vapply(fg$figs, is.null, logical(1))), total = length(fg$figs), failures = fg$failures,
        fresh = wkd_freshness(rl), notes = rl$notes, built_at = Sys.time(), months = months)
