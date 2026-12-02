@@ -17,6 +17,9 @@ SLM_LABELS <- c(
   m_im_sm      = "IM: social mobilisation")
 SLM_KEYS <- names(SLM_LABELS)
 # the ten slides of the weekly technical deck, in order ("scope" is the existing SIA scope analysis)
+# Text size (ggplot mm) of every card on the slides: the size of the LQAS performance cards (label 2.8, value 7, detail 2.7 at the dashboard text scale 1.15 x 1.4).
+# One definition so that the cards of all slides read the same.
+SLM_CARD_MM <- c(label = 4.51, value = 11.27, sub = 4.35)
 SLM_WEEKLY <- c("scope", "m_admin_vacc", "m_admin_cov", "m_lqas_exec", "m_lqas_stack", "m_reasons", "m_im_cards", "m_im_cv95", "m_im_opfail", "m_im_sm")
 
 # The environment that holds APP_TEXT_SCALE, which tsz() reads: the app's own environment when app.R is run by shiny::runApp() (app.R defines it there, 1.4),
