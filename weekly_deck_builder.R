@@ -16,8 +16,26 @@ WKD_BOX      <- list(left = 0.10, top = 0.58, width = 13.13, height = 6.30)
 # smaller relative to the figure (18 in instead of 13 = 72% of the size). Every slide, the Independent Monitoring ones included, is on the same canvas, so the text has the same scale on all ten.
 # Raise a number to make that slide's text smaller, lower it to make it bigger. WKD_DPI keeps the picture sharp: 200 dpi on a canvas of 18 in is about 275 dpi on the slide.
 WKD_CANVAS   <- c(default = 18, scope = 15)      # one width for all slides; a slide listed here gets its own: the scope maps are on 15 in, so they are 20% bigger on the slide (text kept at about the same size by WKD_SCOPE_TEXT)
-WKD_SCOPE_TEXT <- 0.65                            # text scale of the scope slide (1 = the dashboard's original sizes): lower = smaller text next to the maps
+WKD_SCOPE_TEXT <- 0.8                            # text scale of the scope slide (1 = the dashboard's original sizes): lower = smaller text next to the maps
 WKD_DPI      <- 200
+# The scope maps for the slide: the dashboard puts the legend to the right of each map, which leaves a map only as wide as half its panel. On the slide the 12 monthly maps
+# are laid out in 6 columns x 2 rows and each legend sits INSIDE its map, in the empty ocean at the bottom left, so every map gets the whole width of its cell.
+WKD_SCOPE_COLS <- 6L
+wkd_scope_plot <- function(r) {
+  mp <- r$month_plots
+  if (length(mp) < 2) return(r$plot)
+  tryCatch({
+    mp <- lapply(mp, function(p) p + ggplot2::theme(legend.position = c(0.0, 0.03), legend.justification = c(0, 0), legend.background = ggplot2::element_blank(),
+                                                    legend.box.margin = ggplot2::margin(0, 0, 0, 0), plot.margin = ggplot2::margin(0, 0, 0, 0)))
+    n <- length(mp); nc <- if (n <= 3) n else if (n <= 8) 4L else WKD_SCOPE_COLS
+    patchwork::wrap_plots(mp, ncol = nc) +
+      patchwork::plot_annotation(
+        title = "SIA Scope", caption = paste("Source: PEP SIA Repository | \u00a9 WHO AFRO GIS CENTRE | Production Date:", Sys.Date()),
+        theme = ggplot2::theme(plot.title = ggplot2::element_text(size = tsz(14), face = "bold", hjust = 0, margin = ggplot2::margin(b = 2)),
+                               plot.caption = ggplot2::element_text(size = tsz(9), hjust = 1, face = "italic", margin = ggplot2::margin(t = 2)),
+                               plot.margin = ggplot2::margin(3, 3, 3, 3)))
+  }, error = function(e) r$plot)
+}
 wkd_canvas_w <- function(key) unname(if (!is.na(WKD_CANVAS[key])) WKD_CANVAS[key] else WKD_CANVAS["default"])
 wkd_canvas_h <- function(w) w * WKD_BOX$height / WKD_BOX$width        # the shape of the slide area on a canvas of width w
 
@@ -115,7 +133,7 @@ wkd_figures <- function(rl, months = WKD_MONTHS, progress = function(msg, frac) 
           chk <- tryCatch(eval(quote(tsz(10)), environment(generate_scope_plots_app)), error = function(e) NA_real_)
           notes <<- c(notes, sprintf("Scope slide text: the map text was drawn at %s%% of the dashboard's original size (target %d%%)", if (is.na(chk)) "?" else round(10 * chk), round(100 * WKD_SCOPE_TEXT)))
           cw <- wkd_canvas_w("scope")
-          list(png = wkd_png(r$plot, cw, wkd_canvas_h(cw)), w = cw, h = wkd_canvas_h(cw))       # the 4 x 3 maps drawn at the shape of the slide
+          list(png = wkd_png(wkd_scope_plot(r), cw, wkd_canvas_h(cw)), w = cw, h = wkd_canvas_h(cw))       # the 12 maps (6 x 2, legends inside) drawn at the shape of the slide
         })
       } else {
         if (k %in% c("m_im_cards", "m_im_cv95", "m_im_opfail", "m_im_sm") && is.null(ctx$im_df))
