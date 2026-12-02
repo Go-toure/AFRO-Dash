@@ -1,5 +1,5 @@
 # weekly_deck_builder.R -- the weekly technical meeting deck of the "Generate Slides" tab.   Author: Gorgui Ba Toure
-# One click: reload the latest data files, draw the nine slides of the weekly technical meeting for the LAST 12 MONTHS, all of AFRO, and put them in the
+# One click: reload the latest data files, draw the slides of the weekly technical meeting for the LAST 12 MONTHS, all of AFRO, and put them in the
 # deck template (www/weekly_technical_template.pptx: the layout of the SIA weekly update, titles and the AFRO-SIA_DASBOARD link already on the slides).
 # The figures are the dashboard's own (slides_modern.R, the same code as the Admin, LQAS, Reasons and IM Overview tabs and as assistant_py/weekly_deck.R).
 # A slide that cannot be drawn keeps its place with a note, so the slides never shift.
@@ -9,7 +9,11 @@
 
 WKD_MONTHS   <- 12L
 WKD_TEMPLATE <- file.path("www", "weekly_technical_template.pptx")
-WKD_BOX      <- list(left = 0.15, top = 0.62, width = 13.03, height = 5.78)   # where a figure goes on a slide (inches), under the title bar
+# where a figure goes on a slide (inches): everything under the title bar and above the AFRO-SIA_DASBOARD link, edge to edge. Every figure that is taller than this area is DRAWN
+# at the shape of the area (not shrunk into it), so it fills the slide with the text at its normal size; a figure that is naturally wider and shorter (the IM key numbers) fills the width.
+WKD_BOX      <- list(left = 0.10, top = 0.58, width = 13.13, height = 6.30)
+WKD_FIG_W    <- 13                                           # width of every drawing (inches); its height cap is the shape of the area
+WKD_FIG_H    <- WKD_FIG_W * WKD_BOX$height / WKD_BOX$width
 
 wkd_available <- function() {
   exists("SLM_WEEKLY") && exists("slm_build") && file.exists(WKD_TEMPLATE) &&
@@ -63,7 +67,7 @@ wkd_freshness <- function(rl) {
     check.names = FALSE, stringsAsFactors = FALSE)
 }
 
-# ---- 2. the nine figures ------------------------------------------------------------------------------------------------
+# ---- 2. the ten figures ------------------------------------------------------------------------------------------------
 wkd_png <- function(plot, w, h, dpi = 150) {
   f <- tempfile(fileext = ".png")
   if (requireNamespace("ragg", quietly = TRUE)) ragg::agg_png(f, width = w, height = h, units = "in", res = dpi, background = "white")
@@ -89,16 +93,19 @@ wkd_figures <- function(rl, months = WKD_MONTHS, progress = function(msg, frac) 
     do.call(fn, args)
   }
   ctx <- list(dat = rl$dat, admin_data = rl$admin_data, afro_blocks = get0("afro_blocks"), months = months, years = NULL, block = NULL, countries = NULL,
-              provinces = NULL, districts = NULL, geo_args = geo_args, lookups = lookups)
+              provinces = NULL, districts = NULL, geo_args = geo_args, lookups = lookups, hmax = WKD_FIG_H)   # hmax: slm_build draws no figure taller than the area of the slide
   label_of <- function(k) if (identical(k, "scope")) "SIA scope" else SLM_LABELS[[k]]
   for (i in seq_along(keys)) {
     k <- keys[i]
     progress(label_of(k), (i - 1) / n)
     fig <- tryCatch({
       if (identical(k, "scope")) {
-        r <- call_fn(generate_scope_plots_app, c(list(scope_data = rl$scope), geo_args, list(x_months = months, year_selection = NULL), lookups))
-        if (is.null(r$plot)) stop("no scope plot for these data")
-        list(png = wkd_png(r$plot, 13, 7.6), w = 13, h = 7.6)
+        # the same text size as the other slides (1 = the dashboard's original sizes; the app itself shows its charts at 1.4, which makes the text of the map legends too big on a slide)
+        slm_with_text_scale(1, {
+          r <- call_fn(generate_scope_plots_app, c(list(scope_data = rl$scope), geo_args, list(x_months = months, year_selection = NULL), lookups))
+          if (is.null(r$plot)) stop("no scope plot for these data")
+          list(png = wkd_png(r$plot, WKD_FIG_W, WKD_FIG_H), w = WKD_FIG_W, h = WKD_FIG_H)       # the 4 x 3 maps drawn at the shape of the slide: bigger maps, same text
+        })
       } else {
         if (k %in% c("m_im_cards", "m_im_cv95", "m_im_opfail", "m_im_sm") && is.null(ctx$im_df))
           ctx$im_df <- tryCatch(slm_im_df(ctx), error = function(e) NULL)       # once, for the four IM slides

@@ -7430,7 +7430,7 @@ ui_for_block <- function() dashboardPage(
               id = "weekly_deck_box",
               fluidRow(
                 column(7,
-                  tags$p("The nine slides of the weekly technical meeting, for the last 12 months, all of AFRO: SIA scope, administrative data (children vaccinated and districts reaching 95%), LQAS performance and reasons for missed children, and the four Independent Monitoring views."),
+                  tags$p("The ten slides of the weekly technical meeting, for the last 12 months, all of AFRO: SIA scope, administrative data (children vaccinated and districts reaching 95%), LQAS performance (executive view and share of results by country) and reasons for missed children, and the four Independent Monitoring views."),
                   tags$p(class = "text-muted", "One click reads the latest data files, redraws every slide and prepares the PowerPoint, which has the layout of the SIA weekly update. It takes a minute or two. The slide settings below do not apply to this deck.")
                 ),
                 column(5,
@@ -7507,6 +7507,7 @@ ui_for_block <- function() dashboardPage(
                       "Admin: children vaccinated by country and month (modern)" = "m_admin_vacc",
                       "Admin: districts reaching 95% by country and month (modern)" = "m_admin_cov",
                       "LQAS: performance over time, executive view (modern)" = "m_lqas_exec",
+                      "LQAS: performance by country, share of results in each band (modern)" = "m_lqas_stack",
                       "LQAS: reasons children are missed, heatmap (modern)" = "m_reasons",
                       "IM: intelligence report, key numbers (modern)" = "m_im_cards",
                       "IM: districts at 95% coverage (modern)" = "m_im_cv95",
@@ -7523,7 +7524,7 @@ ui_for_block <- function() dashboardPage(
                       "IM Reasons for Missed Children" = "im_reasons",
                       "IM Priority Districts" = "im_priority"
                     ),
-                    selected = c("scope", "m_admin_vacc", "m_admin_cov", "m_lqas_exec", "m_reasons", "m_im_cards", "m_im_cv95", "m_im_opfail", "m_im_sm")
+                    selected = c("scope", "m_admin_vacc", "m_admin_cov", "m_lqas_exec", "m_lqas_stack", "m_reasons", "m_im_cards", "m_im_cv95", "m_im_opfail", "m_im_sm")
                   ),
                   conditionalPanel(
                     condition = "input.slide_analyses && input.slide_analyses.includes('unresolved')",
@@ -14688,7 +14689,7 @@ server <- function(input, output, session) {
   observeEvent(input$slide_select_all, {
     updateCheckboxGroupInput(session, "slide_analyses", selected = slide_all_keys)
   })
-  # the nine slides of the weekly technical deck
+  # the ten slides of the weekly technical deck
   observeEvent(input$slide_select_weekly, {
     updateCheckboxGroupInput(session, "slide_analyses", selected = if (exists("SLM_WEEKLY")) SLM_WEEKLY else character(0))
   })

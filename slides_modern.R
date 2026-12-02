@@ -9,14 +9,31 @@ SLM_LABELS <- c(
   m_admin_vacc = "Admin: children vaccinated by country and month",
   m_admin_cov  = "Admin: districts reaching 95% coverage by country and month",
   m_lqas_exec  = "LQAS: performance over time (executive view)",
+  m_lqas_stack = "LQAS: performance by country, share of results in each band",
   m_reasons    = "LQAS: reasons children are missed (heatmap)",
   m_im_cards   = "IM: intelligence report (key numbers)",
   m_im_cv95    = "IM: districts at 95% coverage",
   m_im_opfail  = "IM: operational failure",
   m_im_sm      = "IM: social mobilisation")
 SLM_KEYS <- names(SLM_LABELS)
-# the nine slides of the weekly technical deck, in order ("scope" is the existing SIA scope analysis)
-SLM_WEEKLY <- c("scope", "m_admin_vacc", "m_admin_cov", "m_lqas_exec", "m_reasons", "m_im_cards", "m_im_cv95", "m_im_opfail", "m_im_sm")
+# the ten slides of the weekly technical deck, in order ("scope" is the existing SIA scope analysis)
+SLM_WEEKLY <- c("scope", "m_admin_vacc", "m_admin_cov", "m_lqas_exec", "m_lqas_stack", "m_reasons", "m_im_cards", "m_im_cv95", "m_im_opfail", "m_im_sm")
+
+# The environment that holds APP_TEXT_SCALE, which tsz() reads: the app's own environment when app.R is run by shiny::runApp() (app.R defines it there, 1.4),
+# the global one otherwise. Setting it in the global environment would leave the app's value (1.4, bigger text) in force.
+slm_scale_env <- function() {
+  e <- if (exists("tsz", mode = "function")) environment(get("tsz", mode = "function")) else globalenv()
+  while (!identical(e, emptyenv())) { if (exists("APP_TEXT_SCALE", envir = e, inherits = FALSE)) return(e); e <- parent.env(e) }
+  globalenv()
+}
+# run expr with the text of the charts at `scale` (1 = the dashboard's original sizes), then put the previous value back
+slm_with_text_scale <- function(scale, expr) {
+  senv <- slm_scale_env()
+  old <- get0("APP_TEXT_SCALE", envir = senv, inherits = FALSE, ifnotfound = NULL)
+  assign("APP_TEXT_SCALE", scale, envir = senv)
+  on.exit(if (is.null(old)) { if (exists("APP_TEXT_SCALE", envir = senv, inherits = FALSE)) rm("APP_TEXT_SCALE", envir = senv) } else assign("APP_TEXT_SCALE", old, envir = senv), add = TRUE)
+  force(expr)
+}
 
 slm_call <- function(fn, args, keep_null = character(0)) {
   fm <- names(formals(fn))
@@ -39,10 +56,11 @@ slm_admin_args <- function(ctx) list(admin_data = ctx$admin_data, afro_blocks = 
 # the figure is drawn to its PNG inside this function, while slide mode is on (ggplot evaluates part of its aesthetics only when it is printed)
 slm_build <- function(key, ctx) {
   # slide mode: compact cards, no repeated figure titles, the dashboard's original text size (the slide title says what the figure is)
-  old_c <- get0("SLM_COMPACT", ifnotfound = NULL); old_t <- get0("APP_TEXT_SCALE", ifnotfound = NULL)
-  assign("SLM_COMPACT", TRUE, envir = globalenv()); assign("APP_TEXT_SCALE", 1, envir = globalenv())
+  senv <- slm_scale_env()
+  old_c <- get0("SLM_COMPACT", ifnotfound = NULL); old_t <- get0("APP_TEXT_SCALE", envir = senv, inherits = FALSE, ifnotfound = NULL)
+  assign("SLM_COMPACT", TRUE, envir = globalenv()); assign("APP_TEXT_SCALE", 1, envir = senv)
   restore <- function() { if (is.null(old_c)) { if (exists("SLM_COMPACT", envir = globalenv())) rm("SLM_COMPACT", envir = globalenv()) } else assign("SLM_COMPACT", old_c, envir = globalenv())
-                          if (!is.null(old_t)) assign("APP_TEXT_SCALE", old_t, envir = globalenv()) }
+                          if (!is.null(old_t)) assign("APP_TEXT_SCALE", old_t, envir = senv) }
   on.exit(restore(), add = TRUE)
   fig <- switch(key,
     m_admin_vacc = {
@@ -61,6 +79,15 @@ slm_build <- function(key, ctx) {
                      c(list(data = ctx$dat, x = ctx$months, y = single_year, performance_ranges = NULL, show_province_labels = FALSE, block_type = "afro"), ctx$geo_args, ctx$lookups))
       g <- lqas_exec_gg(lq)
       slm_fig(g, lqas_exec_height(lq))
+    },
+    m_lqas_stack = {
+      # the stacked bars of the District Performance tab: share of district results in each performance band, one bar per country, dashed line at 80% high
+      single_year <- if (length(ctx$years) == 1) ctx$years else NULL
+      res <- slm_call(district_lqas_performance,
+                      c(list(data = ctx$dat, x_months = if (is.null(single_year)) ctx$months else NULL, year_selection = single_year, block_type = "afro"), ctx$geo_args, ctx$lookups))
+      if (is.null(res$filtered_data) || !nrow(res$filtered_data)) stop("no LQAS results for these filters")
+      slm_fig(lqas_perf_stack_gg(res$filtered_data, res$selection, by_month = FALSE, period_text = res$period_info, vertical = TRUE),
+              lqas_perf_stack_height(res$filtered_data, res$selection, by_month = FALSE, vertical = TRUE))
     },
     m_reasons = {
       single_year <- if (length(ctx$years) == 1) ctx$years else NULL
