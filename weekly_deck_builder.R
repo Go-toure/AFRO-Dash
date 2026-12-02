@@ -86,7 +86,7 @@ wkd_png <- function(plot, w, h, dpi = WKD_DPI) {
 
 # returns list(figs = list of list(title, png, w, h) or NULL per slide, failures = character)
 wkd_figures <- function(rl, months = WKD_MONTHS, progress = function(msg, frac) NULL, block = NULL, countries = NULL) {
-  failures <- character(0); figs <- list()
+  failures <- character(0); figs <- list(); notes <- character(0)
   keys <- SLM_WEEKLY; n <- length(keys)
   geo_args <- list(block_selection = block, country_selection = countries, province_selection = NULL, district_selection = NULL)
   lookups  <- list(afro_blocks = get0("afro_blocks"), ist_blocks = get0("ist_blocks"), all_countries = get0("all_countries"),
@@ -111,6 +111,9 @@ wkd_figures <- function(rl, months = WKD_MONTHS, progress = function(msg, frac) 
         slm_with_text_scale(WKD_SCOPE_TEXT, {
           r <- call_fn(generate_scope_plots_app, c(list(scope_data = rl$scope), geo_args, list(x_months = months, year_selection = NULL), lookups))
           if (is.null(r$plot)) stop("no scope plot for these data")
+          # what the scope function reads as its text size (10 = original size, 14 = the app's 1.4): shown in the notes under the button
+          chk <- tryCatch(eval(quote(tsz(10)), environment(generate_scope_plots_app)), error = function(e) NA_real_)
+          notes <<- c(notes, sprintf("Scope slide text: the map text was drawn at %s%% of the dashboard's original size (target %d%%)", if (is.na(chk)) "?" else round(10 * chk), round(100 * WKD_SCOPE_TEXT)))
           cw <- wkd_canvas_w("scope")
           list(png = wkd_png(r$plot, cw, wkd_canvas_h(cw)), w = cw, h = wkd_canvas_h(cw))       # the 4 x 3 maps drawn at the shape of the slide
         })
@@ -124,7 +127,7 @@ wkd_figures <- function(rl, months = WKD_MONTHS, progress = function(msg, frac) 
     figs[i] <- list(fig)
   }
   progress("Done", 1)
-  list(figs = figs, failures = failures)
+  list(figs = figs, failures = failures, notes = notes)
 }
 
 # ---- 3. the deck --------------------------------------------------------------------------------------------------------
@@ -161,5 +164,5 @@ wkd_build <- function(out_file = tempfile(fileext = ".pptx"), months = WKD_MONTH
   wkd_assemble(fg$figs, out_file, template = template)
   progress("Ready", 1)
   list(file = out_file, built = sum(!vapply(fg$figs, is.null, logical(1))), total = length(fg$figs), failures = fg$failures,
-       fresh = wkd_freshness(rl), notes = rl$notes, built_at = Sys.time(), months = months)
+       fresh = wkd_freshness(rl), notes = c(rl$notes, fg$notes), built_at = Sys.time(), months = months)
 }

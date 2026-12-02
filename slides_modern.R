@@ -22,19 +22,31 @@ SLM_KEYS <- names(SLM_LABELS)
 SLM_CARD_MM <- c(label = 4.51, value = 11.27, sub = 4.35)
 SLM_WEEKLY <- c("scope", "m_admin_vacc", "m_admin_cov", "m_lqas_exec", "m_lqas_stack", "m_reasons", "m_im_cards", "m_im_cv95", "m_im_opfail", "m_im_sm")
 
-# The environment that holds APP_TEXT_SCALE, which tsz() reads: the app's own environment when app.R is run by shiny::runApp() (app.R defines it there, 1.4),
-# the global one otherwise. Setting it in the global environment would leave the app's value (1.4, bigger text) in force.
-slm_scale_env <- function() {
-  e <- if (exists("tsz", mode = "function")) environment(get("tsz", mode = "function")) else globalenv()
-  while (!identical(e, emptyenv())) { if (exists("APP_TEXT_SCALE", envir = e, inherits = FALSE)) return(e); e <- parent.env(e) }
-  globalenv()
+# APP_TEXT_SCALE is read by tsz() from the environment of the tsz() that a chart function sees: the app's own environment when app.R is run by shiny::runApp()
+# (app.R defines it there, 1.4) and/or the global one (a tsz() defined by a sourced file, which reads the global value). Which one a given chart function uses depends on
+# where its file was sourced, so the scale is set in EVERY environment that may be read: the global one, and each environment (and its parents up to the global one) of tsz(),
+# of this file's functions and of the chart functions. The previous values are put back afterwards.
+slm_scale_envs <- function() {
+  cand <- list(globalenv())
+  for (nm in c("tsz", "slm_build", "generate_scope_plots_app", "lq_cards_row_gg", "admin_vacc_with_cards_gg")) {
+    f <- get0(nm, mode = "function"); if (!is.null(f)) cand <- c(cand, list(environment(f)))
+  }
+  envs <- list()
+  add <- function(e) { for (x in envs) if (identical(x, e)) return(invisible()); envs[[length(envs) + 1]] <<- e }
+  for (e in cand) { while (is.environment(e) && !identical(e, emptyenv())) { add(e); if (identical(e, globalenv())) break; e <- parent.env(e) } }
+  Filter(function(e) identical(e, globalenv()) || exists("APP_TEXT_SCALE", envir = e, inherits = FALSE), envs)
 }
-# run expr with the text of the charts at `scale` (1 = the dashboard's original sizes), then put the previous value back
+slm_set_scale <- function(scale) {
+  envs <- slm_scale_envs()
+  old <- lapply(envs, function(e) get0("APP_TEXT_SCALE", envir = e, inherits = FALSE, ifnotfound = NULL))
+  for (e in envs) assign("APP_TEXT_SCALE", scale, envir = e)
+  function() for (k in seq_along(envs)) {
+    if (is.null(old[[k]])) { if (exists("APP_TEXT_SCALE", envir = envs[[k]], inherits = FALSE)) rm("APP_TEXT_SCALE", envir = envs[[k]]) } else assign("APP_TEXT_SCALE", old[[k]], envir = envs[[k]])
+  }
+}
+# run expr with the text of the charts at `scale` (1 = the dashboard's original sizes), then put the previous values back
 slm_with_text_scale <- function(scale, expr) {
-  senv <- slm_scale_env()
-  old <- get0("APP_TEXT_SCALE", envir = senv, inherits = FALSE, ifnotfound = NULL)
-  assign("APP_TEXT_SCALE", scale, envir = senv)
-  on.exit(if (is.null(old)) { if (exists("APP_TEXT_SCALE", envir = senv, inherits = FALSE)) rm("APP_TEXT_SCALE", envir = senv) } else assign("APP_TEXT_SCALE", old, envir = senv), add = TRUE)
+  back <- slm_set_scale(scale); on.exit(back(), add = TRUE)
   force(expr)
 }
 
@@ -59,11 +71,10 @@ slm_admin_args <- function(ctx) list(admin_data = ctx$admin_data, afro_blocks = 
 # the figure is drawn to its PNG inside this function, while slide mode is on (ggplot evaluates part of its aesthetics only when it is printed)
 slm_build <- function(key, ctx) {
   # slide mode: compact cards, no repeated figure titles, the dashboard's original text size (the slide title says what the figure is)
-  senv <- slm_scale_env()
-  old_c <- get0("SLM_COMPACT", ifnotfound = NULL); old_t <- get0("APP_TEXT_SCALE", envir = senv, inherits = FALSE, ifnotfound = NULL)
-  assign("SLM_COMPACT", TRUE, envir = globalenv()); assign("APP_TEXT_SCALE", 1, envir = senv)
+  old_c <- get0("SLM_COMPACT", ifnotfound = NULL); back_scale <- slm_set_scale(1)
+  assign("SLM_COMPACT", TRUE, envir = globalenv())
   restore <- function() { if (is.null(old_c)) { if (exists("SLM_COMPACT", envir = globalenv())) rm("SLM_COMPACT", envir = globalenv()) } else assign("SLM_COMPACT", old_c, envir = globalenv())
-                          if (!is.null(old_t)) assign("APP_TEXT_SCALE", old_t, envir = senv) }
+                          back_scale() }
   on.exit(restore(), add = TRUE)
   fig <- switch(key,
     m_admin_vacc = {
