@@ -1145,7 +1145,7 @@ lqas_perf_stack_gg <- function(df, selection = NULL, by_month = FALSE, period_te
   slant <- vertical && !few
   p <- p +
     ggplot2::labs(
-      title = paste0("LQAS performance by ", level, ": share of district results in each performance band"),
+      title = if (isTRUE(get0("SLM_COMPACT", ifnotfound = FALSE))) paste0("LQAS performance by ", level) else paste0("LQAS performance by ", level, ": share of district results in each performance band"),
       subtitle = paste0(scope_txt, if (nzchar(period_text)) paste0("  |  ", period_text) else "",
                         "  |  dashed line = 80% of results rated high"),
       x = NULL, y = NULL,
