@@ -12,8 +12,13 @@ WKD_TEMPLATE <- file.path("www", "weekly_technical_template.pptx")
 # where a figure goes on a slide (inches): everything under the title bar and above the AFRO-SIA_DASBOARD link, edge to edge. Every figure that is taller than this area is DRAWN
 # at the shape of the area (not shrunk into it), so it fills the slide with the text at its normal size; a figure that is naturally wider and shorter (the IM key numbers) fills the width.
 WKD_BOX      <- list(left = 0.10, top = 0.58, width = 13.13, height = 6.30)
-WKD_FIG_W    <- 13                                           # width of every drawing (inches); its height cap is the shape of the area
-WKD_FIG_H    <- WKD_FIG_W * WKD_BOX$height / WKD_BOX$width
+# Text size on the slide. The text of a figure has a fixed size in points, so drawing the figure on a WIDER canvas and fitting that canvas to the slide makes the text
+# smaller relative to the figure (18 in instead of 13 = 72% of the size). Every slide, the Independent Monitoring ones included, is on the same canvas, so the text has the same scale on all ten.
+# Raise a number to make that slide's text smaller, lower it to make it bigger. WKD_DPI keeps the picture sharp: 200 dpi on a canvas of 18 in is about 275 dpi on the slide.
+WKD_CANVAS   <- c(default = 18)                  # one width for all slides; add e.g. m_im_sm = 15 to give one slide its own
+WKD_DPI      <- 200
+wkd_canvas_w <- function(key) unname(if (!is.na(WKD_CANVAS[key])) WKD_CANVAS[key] else WKD_CANVAS["default"])
+wkd_canvas_h <- function(w) w * WKD_BOX$height / WKD_BOX$width        # the shape of the slide area on a canvas of width w
 
 wkd_available <- function() {
   exists("SLM_WEEKLY") && exists("slm_build") && file.exists(WKD_TEMPLATE) &&
@@ -68,7 +73,7 @@ wkd_freshness <- function(rl) {
 }
 
 # ---- 2. the ten figures ------------------------------------------------------------------------------------------------
-wkd_png <- function(plot, w, h, dpi = 150) {
+wkd_png <- function(plot, w, h, dpi = WKD_DPI) {
   f <- tempfile(fileext = ".png")
   if (requireNamespace("ragg", quietly = TRUE)) ragg::agg_png(f, width = w, height = h, units = "in", res = dpi, background = "white")
   else grDevices::png(f, width = w, height = h, units = "in", res = dpi, bg = "white")
@@ -93,7 +98,8 @@ wkd_figures <- function(rl, months = WKD_MONTHS, progress = function(msg, frac) 
     do.call(fn, args)
   }
   ctx <- list(dat = rl$dat, admin_data = rl$admin_data, afro_blocks = get0("afro_blocks"), months = months, years = NULL, block = NULL, countries = NULL,
-              provinces = NULL, districts = NULL, geo_args = geo_args, lookups = lookups, hmax = WKD_FIG_H)   # hmax: slm_build draws no figure taller than the area of the slide
+              provinces = NULL, districts = NULL, geo_args = geo_args, lookups = lookups,
+              hmax = wkd_canvas_h(13), canvas = WKD_CANVAS, dpi = WKD_DPI)   # slm_build: canvas width per figure, height of a tall figure = the shape of the slide area, resolution
   label_of <- function(k) if (identical(k, "scope")) "SIA scope" else SLM_LABELS[[k]]
   for (i in seq_along(keys)) {
     k <- keys[i]
@@ -104,7 +110,8 @@ wkd_figures <- function(rl, months = WKD_MONTHS, progress = function(msg, frac) 
         slm_with_text_scale(1, {
           r <- call_fn(generate_scope_plots_app, c(list(scope_data = rl$scope), geo_args, list(x_months = months, year_selection = NULL), lookups))
           if (is.null(r$plot)) stop("no scope plot for these data")
-          list(png = wkd_png(r$plot, WKD_FIG_W, WKD_FIG_H), w = WKD_FIG_W, h = WKD_FIG_H)       # the 4 x 3 maps drawn at the shape of the slide: bigger maps, same text
+          cw <- wkd_canvas_w("scope")
+          list(png = wkd_png(r$plot, cw, wkd_canvas_h(cw)), w = cw, h = wkd_canvas_h(cw))       # the 4 x 3 maps drawn at the shape of the slide
         })
       } else {
         if (k %in% c("m_im_cards", "m_im_cv95", "m_im_opfail", "m_im_sm") && is.null(ctx$im_df))

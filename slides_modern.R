@@ -102,8 +102,17 @@ slm_build <- function(key, ctx) {
     m_im_opfail = { df <- ctx$im_df; if (is.null(df)) stop("no Independent Monitoring records for these filters"); slm_fig(imw_opfail_fig(df, slm_period_txt(ctx)), 6) },
     m_im_sm     = { df <- ctx$im_df; if (is.null(df)) stop("no Independent Monitoring records for these filters"); slm_fig(imw_sm_fig(df, slm_period_txt(ctx)), 6.4) },
     stop("unknown analysis: ", key))
-  fig$h <- min(fig$h, if (is.null(ctx$hmax)) 6.4 else ctx$hmax)
-  fig$png <- slm_png(fig)
+  # ctx$canvas (optional): named widths in inches ("default" and/or a key). A figure is then drawn on a canvas that wide (13 = the usual page) and, when it is a tall one,
+  # as high as the area of the slide allows (ctx$hmax is that height for a 13 in wide canvas): the text keeps its size in points, so on a wider canvas it is smaller
+  # relative to the figure once the figure is put on the slide. ctx$dpi (optional) is the resolution of the PNG.
+  cw <- NA_real_
+  if (!is.null(ctx$canvas)) cw <- unname(if (!is.na(ctx$canvas[key])) ctx$canvas[key] else ctx$canvas["default"])
+  if (!is.na(cw) && !is.null(ctx$hmax)) {
+    hcap <- ctx$hmax * cw / 13
+    fig$h <- if (fig$h >= 5) hcap else min(fig$h, hcap)
+    fig$w <- cw
+  } else fig$h <- min(fig$h, if (is.null(ctx$hmax)) 6.4 else ctx$hmax)
+  fig$png <- slm_png(fig, dpi = if (is.null(ctx$dpi)) 150 else ctx$dpi)
   fig
 }
 
