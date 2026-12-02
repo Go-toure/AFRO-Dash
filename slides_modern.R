@@ -135,7 +135,7 @@ slm_build <- function(key, ctx) {
     fig$w <- cw
   } else fig$h <- min(fig$h, if (is.null(ctx$hmax)) 6.4 else ctx$hmax)
   fig$png <- slm_png(fig, dpi = if (is.null(ctx$dpi)) 150 else ctx$dpi)
-  if (isTRUE(ctx$editable)) { gg <- slm_grob(fig$plot); if (!is.null(gg)) { fig$grob <- gg$grob; fig$points <- gg$points } }
+  if (isTRUE(ctx$editable)) { gg <- slm_grob(fig$plot, fig$w, fig$h, if (is.null(ctx$dpi)) 150 else ctx$dpi); if (!is.null(gg)) { fig$grob <- gg$grob; fig$points <- gg$points; fig$rasterized <- gg$rasterized } }
   fig
 }
 
@@ -147,10 +147,38 @@ slm_grob_points <- function(g) {
   n <- tryCatch(length(g$x), error = function(e) 0L)
   if (is.numeric(n) && length(n) == 1) as.numeric(n) else 0
 }
-slm_grob <- function(plot) {
+# A map holds tens of thousands of points and would make an editable slide too heavy. The heavy parts (any branch of the chart with more than `limit` points: the district outlines)
+# are drawn once, alone, into a transparent PNG at the size of the figure and put back as ONE picture on top of the rest; everything else (text, bars, legends, axes, cards) stays
+# vector. The picture lies exactly where the shapes were, so the figure looks the same as when it is printed whole.
+slm_grob_children <- function(g) if (inherits(g, "gtable")) g$grobs else if (inherits(g, "gTree")) as.list(g$children) else list()
+slm_walk <- function(g, limit, keep_heavy) {
+  p <- slm_grob_points(g); kids <- slm_grob_children(g)
+  if (p <= limit) return(if (keep_heavy) grid::nullGrob() else g)                    # a light branch
+  if (length(kids) && any(vapply(kids, slm_grob_points, numeric(1)) > limit)) {      # a container with heavy branches inside: look inside
+    if (inherits(g, "gtable")) g$grobs <- lapply(g$grobs, slm_walk, limit, keep_heavy)
+    else g <- grid::setChildren(g, do.call(grid::gList, lapply(as.list(g$children), slm_walk, limit, keep_heavy)))
+    return(g)
+  }
+  if (keep_heavy) g else grid::nullGrob()                                            # a heavy branch
+}
+slm_grob <- function(plot, w = NULL, h = NULL, dpi = 200, limit = 3000) {
   g <- tryCatch(if (inherits(plot, "patchwork")) patchwork::patchworkGrob(plot) else ggplot2::ggplotGrob(plot), error = function(e) NULL)
   if (is.null(g)) return(NULL)
-  list(grob = g, points = tryCatch(slm_grob_points(g), error = function(e) 0))
+  pts <- tryCatch(slm_grob_points(g), error = function(e) 0)
+  if (pts <= limit) return(list(grob = g, points = pts, rasterized = 0))
+  if (is.null(w) || is.null(h) || !requireNamespace("png", quietly = TRUE)) return(list(grob = g, points = pts, rasterized = 0))
+  tryCatch({
+    heavy <- slm_walk(g, limit, TRUE); light <- slm_walk(g, limit, FALSE)
+    f <- tempfile(fileext = ".png")
+    if (requireNamespace("ragg", quietly = TRUE)) ragg::agg_png(f, width = w, height = h, units = "in", res = dpi, background = "transparent")
+    else grDevices::png(f, width = w, height = h, units = "in", res = dpi, bg = "transparent")
+    ok <- tryCatch({ grid::grid.newpage(); grid::grid.draw(heavy); TRUE }, error = function(e) e)
+    grDevices::dev.off()
+    if (!isTRUE(ok)) stop(conditionMessage(ok))
+    img <- png::readPNG(f)
+    list(grob = grid::grobTree(light, grid::rasterGrob(img, x = 0.5, y = 0.5, width = grid::unit(1, "npc"), height = grid::unit(1, "npc"), interpolate = TRUE)),
+         points = slm_grob_points(light), rasterized = pts - slm_grob_points(light))
+  }, error = function(e) list(grob = g, points = pts, rasterized = 0))
 }
 
 # PNG of a figure (the same device settings as the slide builder)

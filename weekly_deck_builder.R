@@ -22,7 +22,7 @@ WKD_DPI      <- 200
 # are laid out in 6 columns x 2 rows and each legend sits INSIDE its map, in the empty ocean at the bottom left, so every map gets the whole width of its cell.
 WKD_SCOPE_COLS <- 6L
 # Editable slides (option of the button): a figure is put in the slide as native PowerPoint shapes and text (package rvg) instead of a picture. A figure with more drawing points
-# than this (the maps: thousands of district outlines) stays a picture, otherwise the slide would be too heavy to open.
+# than this stays a picture; the maps (thousands of district outlines) are first reduced to ONE picture inside the editable figure (slm_grob), so they pass.
 WKD_VECTOR_MAX_POINTS <- 40000
 wkd_vector_available <- function() requireNamespace("rvg", quietly = TRUE) && requireNamespace("cowplot", quietly = TRUE)
 wkd_scope_plot <- function(r) {
@@ -138,14 +138,14 @@ wkd_figures <- function(rl, months = WKD_MONTHS, progress = function(msg, frac) 
           notes <<- c(notes, sprintf("Scope slide text: the map text was drawn at %s%% of the dashboard's original size (target %d%%)", if (is.na(chk)) "?" else round(10 * chk), round(100 * WKD_SCOPE_TEXT)))
           cw <- wkd_canvas_w("scope")
           sp <- wkd_scope_plot(r)
-          gg <- if (editable) slm_grob(sp) else NULL
-          list(png = wkd_png(sp, cw, wkd_canvas_h(cw)), w = cw, h = wkd_canvas_h(cw), grob = gg$grob, points = gg$points)       # the 12 maps (6 x 2, legends inside) drawn at the shape of the slide
+          gg <- if (editable) slm_grob(sp, cw, wkd_canvas_h(cw), WKD_DPI) else NULL
+          list(png = wkd_png(sp, cw, wkd_canvas_h(cw)), w = cw, h = wkd_canvas_h(cw), grob = gg$grob, points = gg$points, rasterized = gg$rasterized)       # the 12 maps (6 x 2, legends inside) drawn at the shape of the slide
         })
       } else {
         if (k %in% c("m_im_cards", "m_im_cv95", "m_im_opfail", "m_im_sm") && is.null(ctx$im_df))
           ctx$im_df <- tryCatch(slm_im_df(ctx), error = function(e) NULL)       # once, for the four IM slides
         r <- slm_build(k, ctx)
-        list(png = slm_png(r), w = r$w, h = r$h, grob = r$grob, points = r$points)
+        list(png = slm_png(r), w = r$w, h = r$h, grob = r$grob, points = r$points, rasterized = r$rasterized)
       }
     }, error = function(e) { failures <<- c(failures, paste0(label_of(k), ": ", conditionMessage(e))); NULL })
     if (!is.null(fig)) fig$label <- label_of(k)
@@ -211,6 +211,7 @@ wkd_assemble <- function(figs, out_file, template = WKD_TEMPLATE, box = WKD_BOX,
           pres <- officer::ph_with(pres, rvg::dml(ggobj = cowplot::ggdraw(fg$grob)), location = officer::ph_location(left = 0, top = 0, width = fg$w, height = fg$h))
           if (!wkd_shrink_group(pres$slide$get_slide(i)$get(), w / fg$w, box$left + (box$width - w) / 2, box$top + (box$height - h) / 2, w, h, fg$w, fg$h))
             stop("the editable shapes were not found in the slide")
+          if (isTRUE(fg$rasterized > 0)) notes <- c(notes, sprintf("%s: the map is one picture inside the slide; text, bars, legends and axes are editable", lab))
           TRUE },
                          error = function(e) { notes <<- c(notes, sprintf("%s: editable shapes failed (%s), picture used", lab, conditionMessage(e))); FALSE })
       }

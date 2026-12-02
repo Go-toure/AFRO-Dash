@@ -7434,7 +7434,7 @@ ui_for_block <- function() dashboardPage(
                   tags$p(class = "text-muted", "One click reads the latest data files, redraws every slide and prepares the PowerPoint, which has the layout of the SIA weekly update. It takes a minute or two. The slide settings below do not apply to this deck.")
                 ),
                 column(5,
-                  checkboxInput("weekly_editable", "Editable shapes instead of pictures (charts and text can be edited in PowerPoint; maps stay pictures)", value = FALSE),
+                  checkboxInput("weekly_editable", "Editable shapes instead of pictures (text, bars, legends and cards can be edited in PowerPoint; each map is one picture inside its slide)", value = FALSE),
                   actionButton("weekly_build", "Refresh data and build the weekly deck",
                                icon = icon("sync"), class = "btn-primary-custom",
                                style = "width:100%; font-weight:bold;"),
