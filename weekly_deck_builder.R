@@ -1,0 +1,150 @@
+# weekly_deck_builder.R -- the weekly technical meeting deck of the "Generate Slides" tab.   Author: Gorgui Ba Toure
+# One click: reload the latest data files, draw the nine slides of the weekly technical meeting for the LAST 12 MONTHS, all of AFRO, and put them in the
+# deck template (www/weekly_technical_template.pptx: the layout of the SIA weekly update, titles and the AFRO-SIA_DASBOARD link already on the slides).
+# The figures are the dashboard's own (slides_modern.R, the same code as the Admin, LQAS, Reasons and IM Overview tabs and as assistant_py/weekly_deck.R).
+# A slide that cannot be drawn keeps its place with a note, so the slides never shift.
+#
+# Needs (loaded by app.R before this file is used): slides_modern.R (SLM_WEEKLY, slm_build, slm_im_df, slm_png), generate_scope_plots_app, find_data_file,
+# preprocess_main_data / preprocess_scope_data / preprocess_admin_data, officer, xml2.
+
+WKD_MONTHS   <- 12L
+WKD_TEMPLATE <- file.path("www", "weekly_technical_template.pptx")
+WKD_BOX      <- list(left = 0.15, top = 0.62, width = 13.03, height = 5.78)   # where a figure goes on a slide (inches), under the title bar
+
+wkd_available <- function() {
+  exists("SLM_WEEKLY") && exists("slm_build") && file.exists(WKD_TEMPLATE) &&
+    requireNamespace("officer", quietly = TRUE) && requireNamespace("xml2", quietly = TRUE)
+}
+
+# ---- 1. the latest data -------------------------------------------------------------------------------------------------
+# Re-reads the data files from disk (what the dashboard was last given), with the same preparation functions as at start-up, WITHOUT touching the data
+# the other tabs are showing. A file that cannot be read keeps the data the app started with, and the note says so.
+wkd_reload <- function() {
+  notes <- character(0)
+  read_rds <- function(file, prep, current) {
+    p <- tryCatch(find_data_file(file), error = function(e) NULL)
+    if (is.null(p) || !file.exists(p)) { notes <<- c(notes, paste0(file, ": not found, the data loaded at start-up is used")); return(list(data = current, path = NULL)) }
+    out <- tryCatch(prep(readRDS(p)), error = function(e) { notes <<- c(notes, paste0(file, ": ", conditionMessage(e), " (the data loaded at start-up is used)")); NULL })
+    if (is.null(out) || !nrow(out)) return(list(data = current, path = NULL))
+    list(data = out, path = p)
+  }
+  l <- read_rds("AFRO_LQAS_data_c.rds", preprocess_main_data, get0("dat", envir = globalenv()))
+  s <- read_rds("Scope.rds", preprocess_scope_data, get0("scope", envir = globalenv()))
+
+  # administrative data: the same file search and column names as the start-up code
+  admin_prep <- function(x) {
+    if (!inherits(x, "tbl_df")) x <- tibble::as_tibble(x)
+    for (col in c("SIA_date", "Country", "Vaccine_type", "CVPolio", "TotalNbrVaccPolio")) {
+      hit <- names(x)[tolower(names(x)) == tolower(col)]
+      if (length(hit) && hit[1] != col) names(x)[names(x) == hit[1]] <- col
+    }
+    preprocess_admin_data(x)
+  }
+  ap <- {
+    fs <- list.files("input", pattern = "admin.*\\.rds$", full.names = TRUE, ignore.case = TRUE)
+    if (length(fs)) fs[order(!grepl("^AFRO_admin_data\\.rds$", basename(fs), ignore.case = TRUE), -as.numeric(file.mtime(fs)))][1] else NULL
+  }
+  a <- if (is.null(ap)) { notes <- c(notes, "administrative data file not found, the data loaded at start-up is used"); list(data = get0("admin_data", envir = globalenv()), path = NULL) }
+       else { out <- tryCatch(admin_prep(readRDS(ap)), error = function(e) { notes <<- c(notes, paste0(basename(ap), ": ", conditionMessage(e), " (the data loaded at start-up is used)")); NULL })
+              if (is.null(out) || !nrow(out)) list(data = get0("admin_data", envir = globalenv()), path = NULL) else list(data = out, path = ap) }
+  im_path <- file.path("input", "AFRO_IM_data.rds")    # the IM loader (ims_load) re-reads its file whenever the file changed
+  list(dat = l$data, scope = s$data, admin_data = a$data,
+       files = list(lqas = l$path, scope = s$path, admin = a$path, im = if (file.exists(im_path)) im_path else NULL), notes = notes)
+}
+
+# what the deck is built from: file date and latest record, per source (shown to the user and written in the summary)
+wkd_freshness <- function(rl) {
+  last_date <- function(x, col) { v <- tryCatch(x[[col]], error = function(e) NULL); if (is.null(v)) return(NA_character_); v <- suppressWarnings(as.Date(v)); if (all(is.na(v))) NA_character_ else format(max(v, na.rm = TRUE), "%d %b %Y") }
+  stamp <- function(p) if (is.null(p) || !file.exists(p)) NA_character_ else format(file.mtime(p), "%d %b %Y %H:%M")
+  data.frame(
+    Source = c("LQAS", "Administrative data", "SIA scope", "Independent Monitoring"),
+    `Data file updated` = c(stamp(rl$files$lqas), stamp(rl$files$admin), stamp(rl$files$scope), stamp(rl$files$im)),
+    `Latest record` = c(last_date(rl$dat, "round_start_date"), last_date(rl$admin_data, "SIA_date"), NA_character_, NA_character_),
+    check.names = FALSE, stringsAsFactors = FALSE)
+}
+
+# ---- 2. the nine figures ------------------------------------------------------------------------------------------------
+wkd_png <- function(plot, w, h, dpi = 150) {
+  f <- tempfile(fileext = ".png")
+  if (requireNamespace("ragg", quietly = TRUE)) ragg::agg_png(f, width = w, height = h, units = "in", res = dpi, background = "white")
+  else grDevices::png(f, width = w, height = h, units = "in", res = dpi, bg = "white")
+  ok <- tryCatch({ print(plot); TRUE }, error = function(e) e)
+  grDevices::dev.off()
+  if (!isTRUE(ok)) stop(conditionMessage(ok))
+  f
+}
+
+# returns list(figs = list of list(title, png, w, h) or NULL per slide, failures = character)
+wkd_figures <- function(rl, months = WKD_MONTHS, progress = function(msg, frac) NULL) {
+  failures <- character(0); figs <- list()
+  keys <- SLM_WEEKLY; n <- length(keys)
+  geo_args <- list(block_selection = NULL, country_selection = NULL, province_selection = NULL, district_selection = NULL)
+  lookups  <- list(afro_blocks = get0("afro_blocks"), ist_blocks = get0("ist_blocks"), all_countries = get0("all_countries"),
+                   all_provinces = get0("all_provinces"), all_districts = get0("all_districts"),
+                   ambiguous_district_pairs = get0("AMBIGUOUS_DISTRICT_PAIRS"))
+  call_fn <- function(fn, args, keep_null = character(0)) {
+    fm <- names(formals(fn))
+    if (!("..." %in% fm)) args <- args[names(args) %in% fm]
+    nul <- vapply(args, is.null, logical(1)); args <- args[!nul | names(args) %in% keep_null]
+    do.call(fn, args)
+  }
+  ctx <- list(dat = rl$dat, admin_data = rl$admin_data, afro_blocks = get0("afro_blocks"), months = months, years = NULL, block = NULL, countries = NULL,
+              provinces = NULL, districts = NULL, geo_args = geo_args, lookups = lookups)
+  label_of <- function(k) if (identical(k, "scope")) "SIA scope" else SLM_LABELS[[k]]
+  for (i in seq_along(keys)) {
+    k <- keys[i]
+    progress(label_of(k), (i - 1) / n)
+    fig <- tryCatch({
+      if (identical(k, "scope")) {
+        r <- call_fn(generate_scope_plots_app, c(list(scope_data = rl$scope), geo_args, list(x_months = months, year_selection = NULL), lookups))
+        if (is.null(r$plot)) stop("no scope plot for these data")
+        list(png = wkd_png(r$plot, 13, 7.6), w = 13, h = 7.6)
+      } else {
+        if (k %in% c("m_im_cards", "m_im_cv95", "m_im_opfail", "m_im_sm") && is.null(ctx$im_df))
+          ctx$im_df <- tryCatch(slm_im_df(ctx), error = function(e) NULL)       # once, for the four IM slides
+        r <- slm_build(k, ctx)
+        list(png = slm_png(r), w = r$w, h = r$h)
+      }
+    }, error = function(e) { failures <<- c(failures, paste0(label_of(k), ": ", conditionMessage(e))); NULL })
+    figs[i] <- list(fig)
+  }
+  progress("Done", 1)
+  list(figs = figs, failures = failures)
+}
+
+# ---- 3. the deck --------------------------------------------------------------------------------------------------------
+# One figure per slide of the template, in order. The slide keeps its title bar and its AFRO-SIA_DASBOARD link; last week's pictures are removed first.
+wkd_assemble <- function(figs, out_file, template = WKD_TEMPLATE, box = WKD_BOX) {
+  pres <- officer::read_pptx(template)
+  slots <- length(pres)
+  for (i in seq_len(slots)) {
+    fg <- if (i <= length(figs)) figs[[i]] else NULL
+    sl <- pres$slide$get_slide(i)$get()
+    for (nd in xml2::xml_find_all(sl, "/p:sld/p:cSld/p:spTree/p:pic | /p:sld/p:cSld/p:spTree/p:grpSp")) xml2::xml_remove(nd)
+    pres <- officer::on_slide(pres, i)
+    if (is.null(fg)) {
+      pres <- officer::ph_with(pres, "This slide could not be built this time (see the list under the button).", location = officer::ph_location(left = 1, top = 3, width = 11, height = 1))
+      next
+    }
+    sc <- min(box$width / fg$w, box$height / fg$h); w <- fg$w * sc; h <- fg$h * sc
+    pres <- officer::ph_with(pres, officer::external_img(fg$png, width = w, height = h, unit = "in"),
+                             location = officer::ph_location(left = box$left + (box$width - w) / 2, top = box$top + (box$height - h) / 2, width = w, height = h))
+  }
+  print(pres, target = out_file)
+  invisible(out_file)
+}
+
+# ---- 4. everything in one call (used by the button) ----------------------------------------------------------------------
+# progress(msg, fraction) is called as the work goes on. Returns list(file, built, total, failures, fresh, notes, built_at, months).
+wkd_build <- function(out_file = tempfile(fileext = ".pptx"), months = WKD_MONTHS, reload = TRUE, progress = function(msg, frac) NULL) {
+  if (!wkd_available()) stop("the weekly deck cannot be built here: the template (", WKD_TEMPLATE, "), officer or the slide figures (slides_modern.R) are missing")
+  progress("Reading the latest data files", 0)
+  rl <- if (isTRUE(reload)) wkd_reload() else list(dat = get("dat", envir = globalenv()), scope = get0("scope", envir = globalenv()),
+                                                    admin_data = get0("admin_data", envir = globalenv()), files = list(), notes = character(0))
+  fg <- wkd_figures(rl, months = months, progress = function(msg, frac) progress(msg, 0.05 + 0.85 * frac))
+  progress("Putting the slides in the deck", 0.92)
+  wkd_assemble(fg$figs, out_file)
+  progress("Ready", 1)
+  list(file = out_file, built = sum(!vapply(fg$figs, is.null, logical(1))), total = length(fg$figs), failures = fg$failures,
+       fresh = wkd_freshness(rl), notes = rl$notes, built_at = Sys.time(), months = months)
+}

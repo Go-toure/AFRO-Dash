@@ -359,9 +359,13 @@ if (SLIDES_BUILDER_AVAILABLE) {
   }
   source("slides_builder.R")
   source("im_slides.R")
+  if (file.exists("weekly_deck_builder.R")) source("weekly_deck_builder.R")   # the one-click weekly technical meeting deck (last 12 months)
 } else {
   cat("Generate Slides builder files not found (slides_builder.R / im_slides.R)\n")
 }
+
+WEEKLY_DECK_AVAILABLE <- SLIDES_BUILDER_AVAILABLE && exists("wkd_available") && isTRUE(tryCatch(wkd_available(), error = function(e) FALSE))
+if (!WEEKLY_DECK_AVAILABLE) cat("Weekly technical meeting deck not available (weekly_deck_builder.R, www/weekly_technical_template.pptx or slides_modern.R missing)\n")
 
 # Reasons Analysis: "Refusals vs standard" view (one more entry in the Visualization Type list)
 REFUSAL_MODERN_AVAILABLE <- file.exists("reasons_refusal_modern.R")
@@ -4709,6 +4713,9 @@ ui_for_block <- function() dashboardPage(
     .sl-foot { font-size: 12px; margin-top: 8px; }
     .sl-status { margin: 12px 0 0 0; padding: 10px 14px; font-size: 13px; }
     .sl-status ul { margin: 4px 0 0 0; padding-left: 18px; }
+    .sl-fresh { font-size: 12px; margin-top: 10px; }
+    .sl-fresh table { width: 100%; margin-bottom: 4px; }
+    .sl-fresh th { font-weight: 600; color: #0b3c5d; }
 
     /* ---- SOFT LOOK: no decorative icons in tab titles, box titles, buttons and cards ----
        Kept on purpose: sidebar menu icons (the collapsed menu shows only icons), the box
@@ -7396,6 +7403,31 @@ ui_for_block <- function() dashboardPage(
       fluidRow(
         column(
           width = 12,
+          # Weekly technical meeting deck: one click, last 12 months
+          if (isTRUE(WEEKLY_DECK_AVAILABLE)) conditionalPanel(
+            condition = "input.tabs == 'generate_slides'",
+            box(
+              title = tags$div(icon("file-powerpoint"), "Weekly technical meeting deck"),
+              width = 12,
+              status = "success",
+              solidHeader = TRUE,
+              collapsible = TRUE,
+              collapsed = FALSE,
+              id = "weekly_deck_box",
+              fluidRow(
+                column(7,
+                  tags$p("The nine slides of the weekly technical meeting, for the last 12 months, all of AFRO: SIA scope, administrative data (children vaccinated and districts reaching 95%), LQAS performance and reasons for missed children, and the four Independent Monitoring views."),
+                  tags$p(class = "text-muted", "One click reads the latest data files, redraws every slide and prepares the PowerPoint, which has the layout of the SIA weekly update. It takes a minute or two. The slide settings below do not apply to this deck.")
+                ),
+                column(5,
+                  actionButton("weekly_build", "Refresh data and build the weekly deck",
+                               icon = icon("sync"), class = "btn-primary-custom",
+                               style = "width:100%; font-weight:bold;"),
+                  uiOutput("weekly_deck_result")
+                )
+              )
+            )
+          ),
           # Settings
           conditionalPanel(
             condition = "input.tabs == 'generate_slides'",
@@ -14933,6 +14965,53 @@ server <- function(input, output, session) {
       })
       if (length(out$skipped))
         showNotification(paste("Not in the file:", paste(out$skipped, collapse = " | ")), type = "warning", duration = 12)
+    }
+  )
+
+  # ---- Weekly technical meeting deck: refresh the data, draw the nine slides (last 12 months), download ----
+  weekly_deck_rv <- reactiveVal(NULL)
+  observeEvent(input$weekly_build, {
+    req(isTRUE(WEEKLY_DECK_AVAILABLE))
+    res <- NULL
+    withProgress(message = "Weekly technical meeting deck", value = 0, {
+      res <- tryCatch(
+        wkd_build(out_file = file.path(tempdir(), paste0("weekly_deck_", format(Sys.time(), "%H%M%S"), ".pptx")),
+                  progress = function(msg, frac) setProgress(value = min(max(frac, 0), 1), detail = msg)),
+        error = function(e) list(error = conditionMessage(e)))
+    })
+    weekly_deck_rv(res)
+    if (!is.null(res$error)) {
+      message("[Weekly deck] ", res$error)
+      showNotification(paste("The weekly deck could not be built:", res$error), type = "error", duration = 20)
+    } else {
+      if (length(res$failures)) message("[Weekly deck] not built: ", paste(res$failures, collapse = " | "))
+      showNotification(sprintf("Weekly deck ready: %d of %d slides built. Use the Download button.", res$built, res$total),
+                       type = if (res$built == res$total) "message" else "warning", duration = 10)
+    }
+  })
+  output$weekly_deck_result <- renderUI({
+    r <- weekly_deck_rv()
+    if (is.null(r)) return(NULL)
+    if (!is.null(r$error)) return(div(class = "alert alert-danger sl-status", tags$strong("Not built: "), r$error))
+    fresh_tbl <- tags$table(class = "table table-condensed",
+      tags$thead(tags$tr(lapply(names(r$fresh), tags$th))),
+      tags$tbody(lapply(seq_len(nrow(r$fresh)), function(i)
+        tags$tr(lapply(r$fresh[i, ], function(v) tags$td(if (is.na(v)) "-" else v))))))
+    tagList(
+      div(class = if (r$built == r$total) "alert alert-success sl-status" else "alert alert-warning sl-status",
+          sprintf("Built %d of %d slides on %s.", r$built, r$total, format(r$built_at, "%d %b %Y at %H:%M"))),
+      downloadButton("weekly_download", "Download the weekly deck (.pptx)", class = "btn-primary-custom", style = "width:100%;"),
+      if (length(r$failures)) div(class = "alert alert-warning sl-status", tags$strong("Not built:"), tags$ul(lapply(r$failures, tags$li))),
+      if (length(r$notes)) div(class = "alert alert-info sl-status", tags$ul(lapply(r$notes, tags$li))),
+      div(class = "sl-fresh", tags$strong("Data behind this deck"), fresh_tbl)
+    )
+  })
+  output$weekly_download <- downloadHandler(
+    filename = function() paste0("SIA_weekly_update_", format(Sys.Date(), "%d%m%Y"), ".pptx"),
+    content = function(file) {
+      r <- isolate(weekly_deck_rv())
+      req(r, is.null(r$error), file.exists(r$file))
+      file.copy(r$file, file, overwrite = TRUE)
     }
   )
 
