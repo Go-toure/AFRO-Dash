@@ -97,7 +97,8 @@
     "Always give the period asked for (the dashboard tools default to the last 6 months): never answer 'the rate' without the months or years it covers.",
     "LQAS samples children: it never gives the number of children vaccinated in a country; use the administrative data for that.",
     "Two dates: round_start_date is the start of the campaign round (the dashboard's 'SIA date', used for its data period and month filters); lqas_start_date is the date of the LQAS survey, usually 4 days later (a few rows differ by months). The column year follows the survey date.",
-    "A campaign round is identified by country + response (campaign) + vaccine type + round label (RND1, RND2...); the dashboard's 'Campaigns' tile counts these rounds, not campaign names."
+    "A campaign round is identified by country + response (campaign) + vaccine type + round label (RND1, RND2...); the dashboard's 'Campaigns' tile counts these rounds, not campaign names.",
+    "Campaign and round can come from the campaign calendar when the form did not know the campaign (Algeria, and since 1 Dec 2026 every regular form from rounds of Oct 2025 on); every change is in reports/lqas_campaign_from_calendar.csv."
    ],
    "dashboard_tools": [
     "get_missed",
@@ -600,7 +601,7 @@
    "repo": "AFRO-Independant-Monitoring-data-workflow",
    "file": "AFRO-Independant-Monitoring-data-workflow/data/final/Regional_IM_repository_cleaned.csv",
    "format": "csv (also .parquet and .rds)",
-   "grain": "one row = one aggregated IM record of a district and round (up to 24 rows share the same country, province, district, response, round and start date): sum the counts, never average the rows. To confirm with the owner (OPEN_QUESTIONS).",
+   "grain": "one row = one aggregated IM record of a district in one campaign window of a campaign code (up to 24 rows can share country, province, district, response, round and start date; since 1 Dec 2026 a code used again for a later campaign, more than 45 days after the first, gives its own rows): sum the counts, never average the rows.",
    "key": [
     "country",
     "province",
@@ -642,7 +643,7 @@
     "Weighted ratio of sums, not the mean of cv: 96.93% finger-marked in 2026 (4,550 rows; 78,431 children missed).",
     "denominator_qc_flag says whether the denominator was reconstructed (40 rows) or inconsistent (8 rows): the rest is 'Denominator OK'.",
     "The repository differs from the Dash regional table by cleaning: say which one is used. The country filter must use the standardised country names.",
-    "Row unit to confirm: rows per district-round reach 24."
+    "Campaign windows (1 Dec 2026): a district's records under one code are split where the dates are more than 45 days apart; count districts with the metric districts, rounds with the metric rounds."
    ],
    "pages": [
     "workflows/04_im.md",

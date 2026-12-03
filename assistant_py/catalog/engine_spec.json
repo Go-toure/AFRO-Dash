@@ -210,6 +210,15 @@
       "latest_date"
      ],
      "text": "This is the date of the most recent LQAS SURVEY (lqas_start_date); the round itself starts a few days earlier (latest_round_start, the dashboard's 'SIA date')."
+    },
+    {
+     "metrics": [
+      "rounds",
+      "campaigns",
+      "lots",
+      "districts"
+     ],
+     "text": "The campaign and round of a record can be set from the campaign calendar when the form did not know the campaign (Algeria; since 1 Dec 2026 every regular form, for rounds from Oct 2025: DR Congo Sept and Oct 2026, Mozambique): the list of changes is reports/lqas_campaign_from_calendar.csv in the LQAS repository."
     }
    ],
    "sources": [
@@ -1018,7 +1027,7 @@
    "metrics": {
     "rows": {
      "unit": "rows",
-     "def": "number of IM rows (aggregated records; the unit is to be confirmed)",
+     "def": "number of IM rows: one row = one district in one campaign window (the records of a district under one campaign code are split where the dates are more than 45 days apart, so a code used again for a later campaign gives a new row)",
      "formula": "number of rows",
      "expr": "len(df)",
      "kind": "scalar"
@@ -1050,6 +1059,20 @@
      "formula": "sum(missed_child)",
      "expr": "df.missed_child.sum()",
      "kind": "scalar"
+    },
+    "districts": {
+     "unit": "districts",
+     "def": "distinct districts with at least one IM row",
+     "formula": "distinct (country, province, district)",
+     "expr": "len(df[['country','province','district']].drop_duplicates())",
+     "kind": "scalar"
+    },
+    "rounds": {
+     "unit": "rounds",
+     "def": "campaign rounds with IM rows: distinct (country, response, round)",
+     "formula": "distinct (country, response, roundNumber)",
+     "expr": "len(df[['country','response','roundNumber']].dropna().drop_duplicates())",
+     "kind": "scalar"
     }
    },
    "warnings": [
@@ -1064,9 +1087,10 @@
     {
      "metrics": [
       "rows",
-      "finger_marked_share"
+      "districts",
+      "rounds"
      ],
-     "text": "The row unit of the IM repository is to be confirmed with the owner (several rows per district-round)."
+     "text": "One row is a district in one campaign window: a district whose records under one campaign code are more than 45 days apart has one row per window (the rule of 1 Dec 2026; the start date of each window is kept). Count districts with the metric districts, not rows."
     }
    ],
    "sources": [

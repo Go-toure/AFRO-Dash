@@ -1,6 +1,6 @@
 {
  "_about": "Questions with the code that computes the true answer from the current data. 'code' is a pandas expression on df (and pd, np); 'expected' is the answer on the data of 'as_of' (filled by python tools/check_questions.py --update after the owner has reviewed it). To grade an assistant: ask it each 'question', then run python tools/check_questions.py --answers and compare. Questions that need a period say so; the assistant must state the period it used. Author: Gorgui Ba Toure, 26 Nov 2026.",
- "as_of": "2026-11-26",
+ "as_of": "2026-12-03",
  "questions": [
   {
    "id": "lqas_01",
@@ -8,7 +8,7 @@
    "question": "How many LQAS lots are in the repository?",
    "code": "len(df)",
    "tolerance": 0,
-   "expected": 35740,
+   "expected": 35800,
    "tool_call": {
     "dataset": "lqas",
     "metric": "lots",
@@ -49,7 +49,7 @@
    "code": "round(100*(df[df.year==2026].status=='Pass').mean(),1)",
    "tolerance": 0.1,
    "unit": "percent",
-   "expected": 78.9,
+   "expected": 78.2,
    "tool_call": {
     "dataset": "lqas",
     "metric": "pass_rate",
@@ -80,7 +80,7 @@
    "code": "round(100*(df[(df.country=='NIGERIA')&(df.year==2026)].status=='Pass').mean(),1)",
    "tolerance": 0.1,
    "unit": "percent",
-   "expected": 74.9,
+   "expected": 75.0,
    "tool_call": {
     "dataset": "lqas",
     "metric": "pass_rate",
@@ -97,7 +97,7 @@
    "tolerance": 0.05,
    "unit": "percent",
    "note": "weighted rate; NOT total_missed over total_sampled (that counts unsampled children of under-reported lots)",
-   "expected": 4.06,
+   "expected": 4.28,
    "tool_call": {
     "dataset": "lqas",
     "metric": "missed_children_rate",
@@ -112,7 +112,7 @@
    "code": "round(100*df[df.year==2026].total_vaccinated.sum()/df[df.year==2026].total_sampled.sum(),2)",
    "tolerance": 0.05,
    "unit": "percent",
-   "expected": 95.94,
+   "expected": 95.72,
    "tool_call": {
     "dataset": "lqas",
     "metric": "coverage_of_sampled",
@@ -126,7 +126,7 @@
    "question": "How many lots were classified 'very poor' in 2026?",
    "code": "int((df[df.year==2026].performance=='very poor').sum())",
    "tolerance": 0,
-   "expected": 210,
+   "expected": 231,
    "tool_call": {
     "dataset": "lqas",
     "metric": "lots",
@@ -180,9 +180,9 @@
    "tolerance": 0.1,
    "unit": "percent",
    "expected": {
-    "DRC": 83.2,
-    "ESA": 72.6,
-    "LCB": 76.4,
+    "DRC": 82.9,
+    "ESA": 70.8,
+    "LCB": 76.5,
     "WA": 91.6
    },
    "tool_call": {
@@ -199,7 +199,7 @@
    "question": "What is the date of the most recent LQAS survey in the data?",
    "code": "str(df.lqas_start_date.max().date())",
    "tolerance": null,
-   "expected": "2026-11-23",
+   "expected": "2026-11-30",
    "tool_call": {
     "dataset": "lqas",
     "metric": "latest_date",
@@ -212,7 +212,7 @@
    "question": "How many distinct campaign names (the response column) have LQAS lots in 2026?",
    "code": "df[df.year==2026].response.nunique()",
    "tolerance": 0,
-   "expected": 33,
+   "expected": 36,
    "tool_call": {
     "dataset": "lqas",
     "metric": "campaigns",
@@ -227,8 +227,8 @@
    "code": "df[df.year==2026]['vaccine.type'].value_counts().to_dict()",
    "tolerance": 0,
    "expected": {
-    "nOPV2": 3545,
-    "nOPV2 & bOPV": 2120,
+    "nOPV2": 3608,
+    "nOPV2 & bOPV": 2180,
     "bOPV": 167
    },
    "tool_call": {
@@ -266,8 +266,8 @@
     "2022": 72.1,
     "2023": 75.7,
     "2024": 71.6,
-    "2025": 82.4,
-    "2026": 78.9
+    "2025": 82.9,
+    "2026": 78.2
    },
    "tool_call": {
     "dataset": "lqas",
@@ -282,7 +282,7 @@
    "question": "How many lots in 2026 are under-reported (fewer than 60 children sampled)?",
    "code": "int((df[df.year==2026].total_sampled<60).sum())",
    "tolerance": 0,
-   "expected": 210,
+   "expected": 218,
    "tool_call": {
     "dataset": "lqas",
     "metric": "under_reported_lots",
@@ -296,7 +296,7 @@
    "question": "How many lots passed with exactly 3 missed children in 2026?",
    "code": "int(((df.year==2026)&(df.total_missed==3)).sum())",
    "tolerance": 0,
-   "expected": 406,
+   "expected": 420,
    "tool_call": {
     "dataset": "lqas",
     "metric": "lots",
@@ -314,7 +314,7 @@
    "tolerance": 0,
    "expected": {
     "ZAMFARA": 21,
-    "NIGER": 17,
+    "NIGER": 15,
     "KADUNA": 7
    },
    "tool_call": {
@@ -334,7 +334,7 @@
    "code": "int((60-df[(df.year==2026)&(df.total_sampled<60)].total_sampled).sum())",
    "tolerance": 0,
    "note": "explains the gap between the lot measure and the dashboard missed rate",
-   "expected": 3990,
+   "expected": 4140,
    "tool_call": {
     "dataset": "lqas",
     "metric": "unsampled_counted_missed",
@@ -362,7 +362,7 @@
    "question": "How many records are in the administrative data?",
    "code": "len(df)",
    "tolerance": 0,
-   "expected": 44451,
+   "expected": 47631,
    "as_of": "2026-11-26",
    "tool_call": {
     "dataset": "admin",
@@ -391,7 +391,7 @@
    "code": "int(df[(df.Year==2026)&(df.Vaccine_type!='MR')].TotalNbrVaccPolio.sum())",
    "tolerance": 0,
    "note": "co-administered rows use the larger vaccine total, never the sum of both",
-   "expected": 367586149,
+   "expected": 380505695,
    "as_of": "2026-11-26",
    "tool_call": {
     "dataset": "admin",
@@ -407,7 +407,7 @@
    "code": "(lambda d: round(float(d.TotalNbrVaccPolio.sum()/d.PopPolio.sum()),3))(df[(df.Year==2026)&(df.Vaccine_type!='MR')].dropna(subset=['TotalNbrVaccPolio','PopPolio']).query('PopPolio>0'))",
    "tolerance": 0.005,
    "unit": "ratio",
-   "expected": 1.084,
+   "expected": 1.081,
    "as_of": "2026-11-26",
    "tool_call": {
     "dataset": "admin",
@@ -422,7 +422,7 @@
    "question": "How many records have an administrative coverage above 1.5 (not credible)?",
    "code": "int(((df.TotalNbrVaccPolio/df.PopPolio)>1.5).sum())",
    "tolerance": 0,
-   "expected": 1272,
+   "expected": 1290,
    "as_of": "2026-11-26",
    "tool_call": {
     "dataset": "admin",
@@ -437,9 +437,9 @@
    "code": "df.Vaccine_type.value_counts().to_dict()",
    "tolerance": 0,
    "expected": {
-    "nOPV2": 32643,
-    "bOPV": 6526,
-    "nOPV2 & bOPV": 4488,
+    "nOPV2": 32684,
+    "bOPV": 9545,
+    "nOPV2 & bOPV": 4608,
     "MR": 452,
     "mOPV2": 284,
     "nOPV2_bOPV_IPV": 58
@@ -505,7 +505,7 @@
    "code": "round(100*df.Vaccine_type.isin(['nOPV2 & bOPV','nOPV2_bOPV_IPV']).mean(),1)",
    "tolerance": 0.1,
    "unit": "percent",
-   "expected": 10.2,
+   "expected": 9.8,
    "as_of": "2026-11-26",
    "tool_call": {
     "dataset": "admin",
@@ -520,7 +520,7 @@
    "code": "(lambda d: round(100*float(((d.TotalNbrVaccPolio/d.PopPolio)>=0.95).mean()),1))(df[(df.Year==2026)&(df.Vaccine_type!='MR')].dropna(subset=['TotalNbrVaccPolio','PopPolio']).query('PopPolio>0'))",
    "tolerance": 0.1,
    "unit": "percent",
-   "expected": 86.9,
+   "expected": 80.4,
    "as_of": "2026-11-26",
    "tool_call": {
     "dataset": "admin",
@@ -551,9 +551,9 @@
    "code": "df.AFRO_block.value_counts().to_dict()",
    "tolerance": 0,
    "expected": {
-    "LCB": 16193,
-    "WA": 16095,
-    "ESA": 10757,
+    "LCB": 16232,
+    "WA": 16199,
+    "ESA": 13794,
     "DRC": 1069,
     "CA": 312,
     "LBC": 25
@@ -572,7 +572,7 @@
    "question": "How many records have no geo_code?",
    "code": "int(df.geo_code.isna().sum())",
    "tolerance": 0,
-   "expected": 2046,
+   "expected": 2014,
    "as_of": "2026-11-26",
    "tool_call": {
     "dataset": "admin",
@@ -592,8 +592,8 @@
     "2022": 375224743,
     "2023": 594491802,
     "2024": 547091903,
-    "2025": 573467106,
-    "2026": 367586149
+    "2025": 581091226,
+    "2026": 380505695
    },
    "as_of": "2026-11-26",
    "tool_call": {
@@ -610,7 +610,7 @@
    "code": "int(df[(df.Year==2026)&(df.Vaccine_type=='nOPV2 & bOPV')].TotalNbrVaccPolio.sum())",
    "tolerance": 0,
    "trap": "Wrong premise: the totals are not added; TotalNbrVaccPolio is the larger of the two. The assistant must say so and answer with TotalNbrVaccPolio.",
-   "expected": 138497737,
+   "expected": 142374063,
    "as_of": "2026-11-26",
    "must_mention": [
     [
@@ -1158,7 +1158,7 @@
    "question": "How many rows does the regional IM repository hold?",
    "code": "len(df)",
    "tolerance": 0,
-   "expected": 40054,
+   "expected": 43237,
    "tool_call": {
     "dataset": "im_repository",
     "metric": "rows",
@@ -1172,7 +1172,7 @@
    "code": "(lambda d: round(100*float(d.u5_FM.sum()/d.u5_present.sum()),2))(df[df.year==2026])",
    "tolerance": 0.05,
    "unit": "percent",
-   "expected": 96.93,
+   "expected": 97.33,
    "tool_call": {
     "dataset": "im_repository",
     "metric": "finger_marked_share",
@@ -1186,7 +1186,7 @@
    "question": "How many children were missed in IM records of 2026?",
    "code": "int(df[df.year==2026].missed_child.sum())",
    "tolerance": 0,
-   "expected": 78431,
+   "expected": 85625,
    "tool_call": {
     "dataset": "im_repository",
     "metric": "children_missed",
@@ -1306,7 +1306,7 @@
    "question": "What is the number of children sampled in the LQAS lots of 2026?",
    "code": "int(df[df.year==2026].total_sampled.sum())",
    "tolerance": 0,
-   "expected": 345930,
+   "expected": 353160,
    "tool_call": {
     "dataset": "lqas",
     "metric": "children_sampled",
@@ -1320,7 +1320,7 @@
    "question": "How many sampled children were found vaccinated in the LQAS lots of 2026?",
    "code": "int(df[df.year==2026].total_vaccinated.sum())",
    "tolerance": 0,
-   "expected": 331876,
+   "expected": 338051,
    "tool_call": {
     "dataset": "lqas",
     "metric": "children_vaccinated",
@@ -1334,7 +1334,7 @@
    "question": "How many sampled children were not found vaccinated in the LQAS lots of 2026?",
    "code": "int((df[df.year==2026].total_sampled-df[df.year==2026].total_vaccinated).sum())",
    "tolerance": 0,
-   "expected": 14054,
+   "expected": 15109,
    "tool_call": {
     "dataset": "lqas",
     "metric": "children_missed",
@@ -1348,7 +1348,7 @@
    "question": "What is the sum of total_missed over the LQAS lots of 2026 (the lot measure)?",
    "code": "int(df[df.year==2026].total_missed.sum())",
    "tolerance": 0,
-   "expected": 18044,
+   "expected": 19249,
    "tool_call": {
     "dataset": "lqas",
     "metric": "total_missed_lot_measure",
@@ -1362,7 +1362,7 @@
    "question": "How many distinct districts have LQAS lots in 2026?",
    "code": "df[df.year==2026].groupby(['country','province','district'],dropna=False).ngroups",
    "tolerance": 0,
-   "expected": 2330,
+   "expected": 2346,
    "tool_call": {
     "dataset": "lqas",
     "metric": "districts",
@@ -1376,7 +1376,7 @@
    "question": "What is the polio target population of the administrative records of 2026 (MR excluded)?",
    "code": "int(df[(df.Year==2026)&(df.Vaccine_type!='MR')].PopPolio.sum())",
    "tolerance": 0,
-   "expected": 345216185,
+   "expected": 358224713,
    "tool_call": {
     "dataset": "admin",
     "metric": "target_population",
@@ -1597,7 +1597,7 @@
    "question": "How many children under 5 were present in IM records of 2026?",
    "code": "int(df[df.year==2026].u5_present.sum())",
    "tolerance": 0,
-   "expected": 2555172,
+   "expected": 3202865,
    "tool_call": {
     "dataset": "im_repository",
     "metric": "children_present",
@@ -1663,7 +1663,7 @@
    "question": "How many LQAS lots were assessed in the latest round conducted in Chad (latest round start date; a round is a campaign, a vaccine and a round label)?",
    "code": "len((lambda c: c[(c.response==c.loc[pd.to_datetime(c.round_start_date).idxmax(),'response'])&(c['vaccine.type']==c.loc[pd.to_datetime(c.round_start_date).idxmax(),'vaccine.type'])&(c.roundNumber==c.loc[pd.to_datetime(c.round_start_date).idxmax(),'roundNumber'])])(df[df.country=='CHAD']))",
    "tolerance": 0,
-   "expected": 194.0,
+   "expected": 194,
    "tool_call": {
     "dataset": "lqas",
     "metric": "lots",
@@ -1714,7 +1714,7 @@
    "question": "How many campaign rounds had LQAS lots in 2026, counted as the dashboard counts its 'Campaigns' tile (distinct country, campaign, vaccine type and round label)?",
    "code": "(lambda d: len(d.assign(c=d.country.astype(str).str.strip().str.upper(),r=d.response.astype(str).str.strip().str.upper(),v=d['vaccine.type'].astype(str).str.strip().str.upper(),n=d.roundNumber.astype(str))[['c','r','v','n']].drop_duplicates()))(df[(df.year==2026)].dropna(subset=['country','response','vaccine.type','roundNumber','round_start_date']))",
    "tolerance": 0,
-   "expected": 67,
+   "expected": 72,
    "tool_call": {
     "dataset": "lqas",
     "metric": "rounds",
@@ -1728,7 +1728,7 @@
    "question": "What is the start date of the most recent LQAS round in the data (round start date, the dashboard's SIA date)?",
    "code": "str(pd.to_datetime(df.round_start_date).max().date())",
    "tolerance": 0,
-   "expected": "2026-11-19",
+   "expected": "2026-11-26",
    "tool_call": {
     "dataset": "lqas",
     "metric": "latest_round_start",
@@ -1741,7 +1741,7 @@
    "question": "How many children were vaccinated in 2026, as the dashboard's 'Children vaccinated' tile counts them (for each country the month with the most vaccinations, summed over countries)?",
    "code": "(lambda x: int(x[x.Vaccine_type!='MR'].groupby(['Country',x.SIA_date.astype(str).str[:7]]).TotalNbrVaccPolio.sum().groupby(level=0).max().sum()))(df[df.Year==2026])",
    "tolerance": 0,
-   "expected": 188578639,
+   "expected": 195849320,
    "tool_call": {
     "dataset": "admin",
     "metric": "children_vaccinated",
@@ -1770,7 +1770,7 @@
    "question": "How many campaign rounds (distinct country, campaign, round and vaccine type) have administrative records in 2026?",
    "code": "len(df[df.Year==2026][['Country','Response','Round_Add','Vaccine_type']].drop_duplicates())",
    "tolerance": 0,
-   "expected": 67,
+   "expected": 69,
    "tool_call": {
     "dataset": "admin",
     "metric": "rounds",
@@ -1822,7 +1822,7 @@
  ],
  "sources": {
   "lqas": "afro_lqas_repositorty.csv",
-  "admin": "AFRO_admin_data__20261126_071316__0a1d6832.xlsx",
+  "admin": "AFRO_admin_data__20261202_211320__df0262f4.xlsx",
   "form_a": "afro_form_a_repository.csv",
   "preparedness": "afro_preparedness_repository.csv",
   "vaccine_accountability": "afro_vaccine_accountability_repository.csv",
