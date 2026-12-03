@@ -453,16 +453,32 @@ class Assistant:
         base = self._jobs_base()
         (base / "queue").mkdir(parents=True, exist_ok=True)
         t0 = time.time()
-        jid = "%s_%s" % (datetime.datetime.now().strftime("%Y%m%d-%H%M%S-%f"), job)
-        (base / "queue" / (jid + ".json")).write_text(json.dumps({"id": jid, "job": job, "flags": flags, "by": "assistant"}), encoding="utf-8")
+        # the runner is started here when none is working: the owner has nothing to launch (it stops by itself after 30 idle minutes)
+        runner = self.jobs.ensure_runner() if hasattr(self.jobs, "ensure_runner") else "unknown"
+        if runner.startswith("failed"):
+            return {"state": "not started", "message": "the job runner could not be started from the chat (%s). Ask the owner to run: python tools/job_runner.py" % runner}
+        jid = None
+        for st in ("queue", "running"):                # the same job with the same flags already waiting or running: attach to it, never run it twice
+            for f in sorted((base / st).glob("*.json")) if (base / st).exists() else []:
+                try:
+                    q = json.loads(f.read_text(encoding="utf-8"))
+                except Exception:
+                    continue
+                if q.get("job") == job and sorted(q.get("flags") or []) == sorted(flags):
+                    jid = f.stem; break
+            if jid:
+                break
+        if not jid:
+            jid = "%s_%s" % (datetime.datetime.now().strftime("%Y%m%d-%H%M%S-%f"), job)
+            (base / "queue" / (jid + ".json")).write_text(json.dumps({"id": jid, "job": job, "flags": flags, "by": "assistant"}), encoding="utf-8")
         wait = min(int(a.get("wait_seconds") or 300), 900)
         while time.time() - t0 < wait:
             time.sleep(4)
             r = self._job_result(base, jid, t0)
             if r["state"] == "finished":
                 return r
-            if r["state"] == "queued" and time.time() - t0 > 25:
-                return {"id": jid, "state": "queued", "message": "the job runner does not pick the job up: it is not running on this computer. Start it with: python tools/job_runner.py (the job stays queued and starts as soon as it runs)"}
+            if r["state"] == "queued" and time.time() - t0 > 25 and not self.jobs.runner_alive():
+                return {"id": jid, "state": "queued", "message": "the job runner stopped answering: the job stays queued. Ask the owner to run: python tools/job_runner.py (it starts the job at once)"}
         return {"id": jid, "state": "running", "message": "still running after %d s: tell the user it is running and to ask for the status later" % wait}
 
     def _job_status(self, a):
