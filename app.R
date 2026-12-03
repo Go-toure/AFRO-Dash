@@ -315,7 +315,12 @@ if (IMSET_AVAILABLE) {
 } else {
   cat("IM settlement explorer disabled (im_settlement_module.R not found)\n")
 }
-# source("R/sia_ai_mwanza_pro_v2.R")
+# AI Assistant page: "Ask the data" (official figures, no key needed) and the chat (language model, offline mode without OPENAI_API_KEY).
+# Files: sia_ai_catalog_tools.R, sia_ai_mwanza_pro_v2.R, ai_assistant_page.R (same folder as app.R). If one is missing or fails to load, the page is left out.
+AIA_AVAILABLE <- tryCatch({
+  for (.f in c("sia_ai_mwanza_pro_v2.R", "ai_assistant_page.R")) source(.f, local = FALSE)
+  exists("aia_ui", mode = "function") && exists("aia_server", mode = "function")
+}, error = function(e) { cat("AI Assistant page disabled:", conditionMessage(e), "\n"); FALSE })
 
 # preprocess_shapefile() / normalize_key_text() / compute_ambiguous_district_pairs()
 # / build_district_match_key() now live in shapefile_prep_utils.R, shared with
@@ -4467,6 +4472,7 @@ ui_for_block <- function() dashboardPage(
       menuItem("IM Settlement Maps", tabName = "settlement_maps", icon = icon("map")),
       menuItem("Admin Data Overview", tabName = "admin_overview", icon = icon("database")),
       menuItem("Generate Slides", tabName = "generate_slides", icon = icon("file-powerpoint")),
+      if (AIA_AVAILABLE) menuItem("AI Assistant", tabName = "ai_assistant", icon = icon("robot")),
       menuItem("Quick Start Guide", tabName = "guide", icon = icon("info-circle")),
       
       # Performance indicators - UPDATED
@@ -7625,6 +7631,17 @@ ui_for_block <- function() dashboardPage(
     
 
     # ============================================================
+    # AI ASSISTANT (page in ai_assistant_page.R)
+    # ============================================================
+    tabItem(
+      tabName = "ai_assistant",
+      conditionalPanel(
+        condition = "input.tabs == 'ai_assistant'",
+        if (AIA_AVAILABLE) aia_ui("aia") else fluidPage(p("The AI Assistant is not available on this server."))
+      )
+    ),
+
+    # ============================================================
     # QUICK START GUIDE (content and PDF export live in quick_start_guide.R)
     # ============================================================
     tabItem(
@@ -7717,6 +7734,10 @@ server <- function(input, output, session) {
   }
   afro_blocks <- afro_blocks_now()
   ist_blocks  <- ist_blocks_now()
+
+  # AI Assistant page: the session's own copies of the data (a locked deployment only sees its block)
+  if (AIA_AVAILABLE) aia_server("aia", data_sources = reactive(list(main_data = dat, admin_data = admin_data, scope_data = scope)),
+                                blocks = reactive(afro_blocks))
   
   # IM Overview tab (module defined in im_overview_module.R)
   if (SNAPSHOT_AVAILABLE) snap_server("snap", blocks = afro_blocks)

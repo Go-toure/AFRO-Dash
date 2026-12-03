@@ -10,7 +10,7 @@ suppressPackageStartupMessages({
   library(shiny)
   library(R6)
   library(jsonlite)
-  library(ellmer)
+  # ellmer (language-model chat) is optional: without it the assistant runs in its offline mode
   library(htmltools)
 })
 
@@ -988,8 +988,8 @@ sia_ai_server <- function(
     llm_client <- tryCatch({
       if (identical(llm_provider, "openai")) {
         api_key <- Sys.getenv("OPENAI_API_KEY")
-        if (nzchar(api_key)) {
-          chat_openai(model = model, api_key = api_key)
+        if (nzchar(api_key) && requireNamespace("ellmer", quietly = TRUE)) {
+          ellmer::chat_openai(model = model, api_key = api_key)
         } else {
           NULL
         }

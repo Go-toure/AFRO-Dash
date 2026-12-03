@@ -11,7 +11,8 @@ import copy, json, os, pathlib, re, sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from catalog_engine import Engine, EngineError, HERE  # noqa: E402  (HERE: the folder that holds catalog/, in the agent repository or in AFRO-Dash/assistant_py)
 
-DEFAULT_MODEL = os.environ.get("SIA_CHAT_MODEL", "claude-sonnet-4-5")
+# claude-sonnet-4-5 was retired on 30 Nov 2026 (the API answers 404 not_found); the replacement named on the model deprecations page is claude-sonnet-5-5. Change the model with SIA_CHAT_MODEL, no code edit.
+DEFAULT_MODEL = os.environ.get("SIA_CHAT_MODEL", "claude-sonnet-5-5")
 MAX_TABLE_ROWS = 60
 
 FILTER_PROPS = {

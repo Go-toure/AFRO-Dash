@@ -55,7 +55,8 @@ CATALOG_TOOLS_VERSION <- "2026-11-26"
     dims = c(country = "Country", year = "Year", month = "month", vaccine = "Vaccine_type", block = "AFRO_block", response = "Response", round = "Round_Add", province = "Province"),
     metrics = list(
       records = list(unit = "records", def = "number of district-round-vaccine records", formula = "number of rows"),
-      children_vaccinated = list(unit = "children", def = "children vaccinated with polio vaccine (measles-rubella records excluded); for co-administered rows the larger of the two vaccine totals", formula = "sum(TotalNbrVaccPolio) where Vaccine_type != 'MR'"),
+      doses_administered = list(unit = "doses (vaccinations)", def = "polio vaccinations recorded, adding ALL rounds and records (MR excluded; co-administered rows hold the larger of the two vaccine totals). The same child is counted once per round: this is the dashboard's 'Doses administered' tile, NOT the number of children vaccinated", formula = "sum(TotalNbrVaccPolio) where Vaccine_type != 'MR'"),
+      children_vaccinated = list(unit = "children", def = "children vaccinated, as the dashboard's 'Children vaccinated' tile: for each country the month with the most vaccinations (sum of TotalNbrVaccPolio in that SIA month), then summed over countries, so that the same children vaccinated in several rounds are not added again (an estimate of distinct children)", formula = "sum over countries of max over months of sum(TotalNbrVaccPolio) (MR excluded)"),
       target_population = list(unit = "children", def = "polio target population of the records (MR excluded)", formula = "sum(PopPolio) where Vaccine_type != 'MR'"),
       coverage = list(unit = "ratio (1.00 = 100%)", def = "administrative coverage: children vaccinated over target, over records that have both figures and a target above zero, MR excluded", formula = "sum(TotalNbrVaccPolio) / sum(PopPolio)"),
       share_districts_95 = list(unit = "percent of records", def = "share of district records with coverage of at least 95%", formula = "100 * mean(TotalNbrVaccPolio / PopPolio >= 0.95)"),
@@ -177,7 +178,12 @@ catalog_query <- function(data_sources, dataset = "lqas", metric = NULL, by = NU
       pol <- x[is.na(x$Vaccine_type) | x$Vaccine_type != "MR", , drop = FALSE]
       v <- num(pol$TotalNbrVaccPolio); p <- num(pol$PopPolio); ok <- !is.na(v) & !is.na(p) & p > 0
       switch(metric,
-        records = nrow(x), children_vaccinated = sum(v, na.rm = TRUE), target_population = sum(p, na.rm = TRUE),
+        records = nrow(x), doses_administered = sum(v, na.rm = TRUE),
+        children_vaccinated = { pp <- pol[!is.na(pol$.date), , drop = FALSE]
+          if (nrow(pp) == 0) NA_real_ else {
+            s <- tapply(num(pp$TotalNbrVaccPolio), list(as.character(pp$Country), format(pp$.date, "%Y-%m")), sum, na.rm = TRUE)
+            sum(apply(s, 1, function(r) { r <- r[!is.na(r)]; if (length(r)) max(r) else 0 })) } },
+        target_population = sum(p, na.rm = TRUE),
         coverage = if (any(ok)) sum(v[ok]) / sum(p[ok]) else NA_real_,
         share_districts_95 = if (any(ok)) 100 * mean(v[ok] / p[ok] >= 0.95) else NA_real_,
         records_above_1_5 = { va <- num(x$TotalNbrVaccPolio); pa <- num(x$PopPolio); sum(!is.na(va) & !is.na(pa) & pa > 0 & va / pa > 1.5) },
@@ -230,9 +236,11 @@ catalog_query <- function(data_sources, dataset = "lqas", metric = NULL, by = NU
     }
   } else {
     nabove <- { va <- num(d$TotalNbrVaccPolio); pa <- num(d$PopPolio); sum(!is.na(va) & !is.na(pa) & pa > 0 & va / pa > 1.5) }
-    if (metric %in% c("coverage", "share_districts_95", "children_vaccinated") && nabove > 0) warn <- c(warn, paste0(nabove, " record(s) in this selection have coverage above 1.5 (not credible)."))
-    if (metric %in% c("children_vaccinated", "target_population", "coverage", "share_districts_95")) warn <- c(warn, "Measles-rubella (MR) records are excluded from this polio figure.")
-    if (metric == "children_vaccinated" && any(d$Vaccine_type %in% c("nOPV2 & bOPV", "nOPV2_bOPV_IPV"), na.rm = TRUE)) warn <- c(warn, "Co-administered rows count the larger of the two vaccine totals, not their sum.")
+    if (metric %in% c("coverage", "share_districts_95", "children_vaccinated", "doses_administered") && nabove > 0) warn <- c(warn, paste0(nabove, " record(s) in this selection have coverage above 1.5 (not credible)."))
+    if (metric %in% c("children_vaccinated", "doses_administered", "target_population", "coverage", "share_districts_95")) warn <- c(warn, "Measles-rubella (MR) records are excluded from this polio figure.")
+    if (metric %in% c("children_vaccinated", "doses_administered") && any(d$Vaccine_type %in% c("nOPV2 & bOPV", "nOPV2_bOPV_IPV"), na.rm = TRUE)) warn <- c(warn, "Co-administered rows count the larger of the two vaccine totals, not their sum.")
+    if (metric == "children_vaccinated") warn <- c(warn, "This is the dashboard tile: an estimate of distinct children (for each country the month with the most vaccinations, summed over countries). For all vaccinations added up, ask for doses_administered.")
+    if (metric == "doses_administered") warn <- c(warn, "These are doses (vaccinations): the same child is counted once per round. It is not the number of children vaccinated; ask for children_vaccinated for that.")
   }
   result$warnings <- unique(warn)
   result$catalogue_version <- CATALOG_TOOLS_VERSION
