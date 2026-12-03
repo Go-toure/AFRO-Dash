@@ -14,6 +14,8 @@ from catalog_engine import Engine, EngineError, HERE  # noqa: E402  (HERE: the f
 # claude-sonnet-4-5 was retired on 30 Nov 2026 (the API answers 404 not_found); the replacement named on the model deprecations page is claude-sonnet-5-5. Change the model with SIA_CHAT_MODEL, no code edit.
 DEFAULT_MODEL = os.environ.get("SIA_CHAT_MODEL", "claude-sonnet-5-5")
 MAX_TABLE_ROWS = 60
+# tried in this order when the model asked for is retired or unknown (HTTP 404 not_found on the model): the first that answers is kept for the session
+FALLBACK_MODELS = ["claude-sonnet-5-5", "claude-sonnet-5", "claude-sonnet-4-6", "claude-opus-5-5", "claude-haiku-5-5"]
 
 FILTER_PROPS = {
     "country": {"type": "string", "description": "country name as in the data, any case (for example Nigeria)"},
@@ -537,6 +539,27 @@ class Assistant:
         return out
 
     # ----- one question -----
+    def _create_with_fallback(self, messages):
+        """messages.create with the session model; when the API says the model does not exist (retired), try the fallback models once and keep the one that answers."""
+        try:
+            return self.client.messages.create(model=self.model, max_tokens=1500, system=self.system, tools=self.tools, messages=messages)
+        except Exception as e:
+            txt = str(e).lower()
+            if not ("not_found" in txt and "model" in txt) and "404" not in txt:
+                raise
+            last = e
+            for m in FALLBACK_MODELS:
+                if m == self.model:
+                    continue
+                try:
+                    r = self.client.messages.create(model=m, max_tokens=1500, system=self.system, tools=self.tools, messages=messages)
+                    print("model %s not available (%s): now using %s" % (self.model, str(e)[:80], m), flush=True)
+                    self.model = m
+                    return r
+                except Exception as e2:
+                    last = e2
+            raise last
+
     def ask(self, user_text, history=None):
         """Returns (reply, history, calls). Charts drawn during the question are in self.images (PNG bytes). history is the list of messages to send back with the next question."""
         self.images = []
@@ -544,7 +567,7 @@ class Assistant:
         msgs = list(history or []) + [{"role": "user", "content": user_text}]
         calls, retried, text, extra = [], False, "", []
         for _ in range(self.max_steps):
-            r = self.client.messages.create(model=self.model, max_tokens=1500, system=self.system, tools=self.tools, messages=msgs + extra)
+            r = self._create_with_fallback(msgs + extra)
             uses = [b for b in r.content if getattr(b, "type", "") == "tool_use"]
             text = "".join(getattr(b, "text", "") for b in r.content if getattr(b, "type", "") == "text").strip()
             if not uses:
