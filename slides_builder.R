@@ -204,7 +204,7 @@ slb_items <- function(key, res) {
   if (key %in% names(SLM_LABELS_SAFE())) return(Filter(Negate(is.null), list(slb_item("charts", "figure", SLM_LABELS_SAFE()[[key]], res))))
   switch(key,
     scope = Filter(Negate(is.null), list(
-      slb_item("maps", "plot", "SIA Scope Analysis", res$plot, "Districts in scope by round"))),
+      slb_item("maps", "plot", "SIA Scope Analysis", if (exists("scope_weekly_plot", mode = "function")) scope_weekly_plot(res) else res$plot, "Districts in scope by round"))),
     admin = Filter(Negate(is.null), list(
       slb_item("tables", "table", "Admin Data Overview - Coverage", res$coverage$flextable),
       slb_item("tables", "table", "Admin Data Overview - Vaccinated", res$vaccinated$flextable))),

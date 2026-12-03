@@ -386,6 +386,15 @@ if (SLIDES_BUILDER_AVAILABLE) {
 WEEKLY_DECK_AVAILABLE <- SLIDES_BUILDER_AVAILABLE && exists("wkd_available") && isTRUE(tryCatch(wkd_available(), error = function(e) FALSE))
 if (!WEEKLY_DECK_AVAILABLE) cat("Weekly technical meeting deck not available (weekly_deck_builder.R, www/weekly_technical_template.pptx or slides_modern.R missing)\n")
 
+# The scope maps in the layout of the weekly technical deck (12 months in 6 columns x 2 rows, each legend inside its map, title "SIA Scope" and the source line): the Scope tab, its download and
+# Generate Slides use the same function as the weekly deck (wkd_scope_plot) and the same text scale (WKD_SCOPE_TEXT). Without weekly_deck_builder.R the old layout is kept.
+SCOPE_WEEKLY_LAYOUT <- exists("wkd_scope_plot", mode = "function") && exists("slm_with_text_scale", mode = "function") && exists("WKD_SCOPE_TEXT")
+scope_text_scaled <- function(expr) if (SCOPE_WEEKLY_LAYOUT) slm_with_text_scale(WKD_SCOPE_TEXT, expr) else expr
+scope_weekly_plot <- function(result) {
+  if (!SCOPE_WEEKLY_LAYOUT || is.null(result) || is.null(result$plot)) return(result$plot)
+  tryCatch(slm_with_text_scale(WKD_SCOPE_TEXT, wkd_scope_plot(result)), error = function(e) result$plot)
+}
+
 # Reasons Analysis: "Refusals vs standard" view (one more entry in the Visualization Type list)
 REFUSAL_MODERN_AVAILABLE <- file.exists("reasons_refusal_modern.R")
 if (REFUSAL_MODERN_AVAILABLE) {
@@ -8807,7 +8816,7 @@ server <- function(input, output, session) {
       force_gc()
       
       # ---- Run SEQUENTIAL analysis ----
-      result <- generate_scope_plots_app(
+      result <- scope_text_scaled(generate_scope_plots_app(
         scope_data = scope,
         x_months = x_months,
         year_selection = if (length(year_selection) > 0) year_selection else NULL,
@@ -8824,7 +8833,7 @@ server <- function(input, output, session) {
         all_districts = all_districts,
         block_type = input$scope_block_type,  # ADDED: Pass block type
         ambiguous_district_pairs = AMBIGUOUS_DISTRICT_PAIRS
-      )
+      ))
 
       scope_analysis(result)
       force_gc()
@@ -8981,9 +8990,13 @@ server <- function(input, output, session) {
         labs(title = "No map available for the selected filters") +
         theme(plot.title = element_text(hjust = 0.5, size = tsz(14), colour = "gray40"))
     } else {
-      result$plot
+      scope_weekly_plot(result)
     }
-  }, height = 700, width = "auto")
+  }, height = function() {
+    n <- length(tryCatch(scope_analysis()$month_plots, error = function(e) NULL))
+    w <- session$clientData$output_scope_map_plot_width
+    if (n < 2 || is.null(w) || w < 300) 700 else max(420, round(w * 0.5))   # the weekly layout is about twice as wide as high
+  }, width = "auto")
   
   # ---- Downloads ----
   output$download_scope_map <- downloadHandler(
@@ -8998,8 +9011,10 @@ server <- function(input, output, session) {
         {
           req(scope_analysis())
           incProgress(0.6, detail = "Saving image...")
-          ggsave(file, plot = scope_analysis()$plot,
-                 width = 14, height = 9, dpi = 300, limitsize = FALSE, bg = "white")
+          res_sc <- scope_analysis()
+          weekly <- SCOPE_WEEKLY_LAYOUT && length(res_sc$month_plots) >= 2          # the weekly deck's layout: 15 x 7.5 in
+          ggsave(file, plot = scope_weekly_plot(res_sc),
+                 width = if (weekly) 15 else 14, height = if (weekly) 7.5 else 9, dpi = 300, limitsize = FALSE, bg = "white")
           incProgress(1, detail = "Map saved!")
         }
       )
@@ -14818,8 +14833,8 @@ server <- function(input, output, session) {
         setProgress(value = i_done / n_total, detail = label_of(k))
         i_done <- i_done + 1
         switch(k,
-          scope = run_one(k, function() call_fn(generate_scope_plots_app,
-            c(list(scope_data = scope), geo_args, list(x_months = months, year_selection = years), lookups), label_of(k))),
+          scope = run_one(k, function() scope_text_scaled(call_fn(generate_scope_plots_app,
+            c(list(scope_data = scope), geo_args, list(x_months = months, year_selection = years), lookups), label_of(k)))),
           admin = run_one(k, function() list(
             coverage = call_fn(admin_coverage_summary,
               c(list(admin_data = admin_data, afro_blocks = afro_blocks, x_months = months, year_selection = years,
