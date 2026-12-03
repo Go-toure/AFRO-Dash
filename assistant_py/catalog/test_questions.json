@@ -8,7 +8,7 @@
    "question": "How many LQAS lots are in the repository?",
    "code": "len(df)",
    "tolerance": 0,
-   "expected": 35800,
+   "expected": 35839,
    "tool_call": {
     "dataset": "lqas",
     "metric": "lots",
@@ -97,7 +97,7 @@
    "tolerance": 0.05,
    "unit": "percent",
    "note": "weighted rate; NOT total_missed over total_sampled (that counts unsampled children of under-reported lots)",
-   "expected": 4.28,
+   "expected": 4.26,
    "tool_call": {
     "dataset": "lqas",
     "metric": "missed_children_rate",
@@ -112,7 +112,7 @@
    "code": "round(100*df[df.year==2026].total_vaccinated.sum()/df[df.year==2026].total_sampled.sum(),2)",
    "tolerance": 0.05,
    "unit": "percent",
-   "expected": 95.72,
+   "expected": 95.74,
    "tool_call": {
     "dataset": "lqas",
     "metric": "coverage_of_sampled",
@@ -180,7 +180,7 @@
    "tolerance": 0.1,
    "unit": "percent",
    "expected": {
-    "DRC": 82.9,
+    "DRC": 82.8,
     "ESA": 70.8,
     "LCB": 76.5,
     "WA": 91.6
@@ -228,7 +228,7 @@
    "tolerance": 0,
    "expected": {
     "nOPV2": 3608,
-    "nOPV2 & bOPV": 2180,
+    "nOPV2 & bOPV": 2219,
     "bOPV": 167
    },
    "tool_call": {
@@ -246,7 +246,7 @@
    "code": "round(100*df.geo_code.isna().mean(),1)",
    "tolerance": 0.1,
    "unit": "percent",
-   "expected": 3.4,
+   "expected": 3.3,
    "tool_call": {
     "dataset": "lqas",
     "metric": "share_without_geo_code",
@@ -282,7 +282,7 @@
    "question": "How many lots in 2026 are under-reported (fewer than 60 children sampled)?",
    "code": "int((df[df.year==2026].total_sampled<60).sum())",
    "tolerance": 0,
-   "expected": 218,
+   "expected": 223,
    "tool_call": {
     "dataset": "lqas",
     "metric": "under_reported_lots",
@@ -334,7 +334,7 @@
    "code": "int((60-df[(df.year==2026)&(df.total_sampled<60)].total_sampled).sum())",
    "tolerance": 0,
    "note": "explains the gap between the lot measure and the dashboard missed rate",
-   "expected": 4140,
+   "expected": 4200,
    "tool_call": {
     "dataset": "lqas",
     "metric": "unsampled_counted_missed",
@@ -1306,7 +1306,7 @@
    "question": "What is the number of children sampled in the LQAS lots of 2026?",
    "code": "int(df[df.year==2026].total_sampled.sum())",
    "tolerance": 0,
-   "expected": 353160,
+   "expected": 355440,
    "tool_call": {
     "dataset": "lqas",
     "metric": "children_sampled",
@@ -1320,7 +1320,7 @@
    "question": "How many sampled children were found vaccinated in the LQAS lots of 2026?",
    "code": "int(df[df.year==2026].total_vaccinated.sum())",
    "tolerance": 0,
-   "expected": 338051,
+   "expected": 340309,
    "tool_call": {
     "dataset": "lqas",
     "metric": "children_vaccinated",
@@ -1334,7 +1334,7 @@
    "question": "How many sampled children were not found vaccinated in the LQAS lots of 2026?",
    "code": "int((df[df.year==2026].total_sampled-df[df.year==2026].total_vaccinated).sum())",
    "tolerance": 0,
-   "expected": 15109,
+   "expected": 15131,
    "tool_call": {
     "dataset": "lqas",
     "metric": "children_missed",
@@ -1348,7 +1348,7 @@
    "question": "What is the sum of total_missed over the LQAS lots of 2026 (the lot measure)?",
    "code": "int(df[df.year==2026].total_missed.sum())",
    "tolerance": 0,
-   "expected": 19249,
+   "expected": 19331,
    "tool_call": {
     "dataset": "lqas",
     "metric": "total_missed_lot_measure",
