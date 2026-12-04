@@ -31,6 +31,7 @@ app_ui = ui.page_fillable(
     ui.p("Ask about LQAS, administrative coverage, Form A, preparedness, vaccine accountability, social mobilization, team supervision, independent monitoring or the raw forms. "
          "Every figure comes from the catalogue engine and is shown with its unit, period and warnings.", class_="text-muted"),
     ui.tags.style(CSS),
+    ui.input_file("img", "Attach an image (used with your next question)", accept=[".png", ".jpg", ".jpeg", ".webp", ".gif"], multiple=False, button_label="Attach image", placeholder="screenshot of a request, table or chart"),
     ui.chat_ui("chat"),
     title="Mwanza assist",
 )
@@ -44,13 +45,28 @@ def trim(hist, keep=20):
     return hist[cut:]
 
 
+def read_image_file(path):
+    """An uploaded image -> (media_type, base64): reduced to 1568 px on the long side (what the model reads) and under the 5 MB limit."""
+    import base64, io
+    from PIL import Image
+    im = Image.open(path); im.load()
+    if max(im.size) > 1568:
+        k = 1568.0 / max(im.size); im = im.resize((max(1, int(im.width * k)), max(1, int(im.height * k))))
+    buf = io.BytesIO()
+    if im.mode in ("RGBA", "LA", "P"):
+        im.convert("RGBA").save(buf, "PNG"); mt = "image/png"
+    else:
+        im.convert("RGB").save(buf, "JPEG", quality=88); mt = "image/jpeg"
+    return mt, base64.b64encode(buf.getvalue()).decode("ascii")
+
+
 def server(input, output, session):
     hello = "Hello, I'm Mwanza assist. Which figure do you need? For example: *What share of LQAS lots passed in 2026, by block?*"
     try:  # shinychat 0.7 and later: a greeting; the conversation is kept by this page, not by the chat component
         chat = ui.Chat(id="chat", greeting=hello, history=False)
     except TypeError:  # older shiny: startup messages
         chat = ui.Chat(id="chat", messages=[hello])
-    state = {"bot": None, "history": []}
+    state = {"bot": None, "history": [], "img_used": None}
 
     def bot():
         if state["bot"] is None:
@@ -61,8 +77,17 @@ def server(input, output, session):
     async def _():
         ui_in = chat.user_input()
         question = getattr(ui_in, "text", ui_in)  # newer shinychat returns (text, attachments), older ones the text
+        attach = None
+        up = input.img()
+        if up and up[0]["datapath"] != state["img_used"]:      # an upload is used once, with the question typed after it
+            state["img_used"] = up[0]["datapath"]
+            try:
+                attach = [read_image_file(up[0]["datapath"])]
+            except Exception as e:
+                await chat.append_message("I could not read that image (%s). Attach a PNG, JPG, WEBP or GIF." % str(e)[:120])
+                return
         try:
-            reply, hist, calls = await asyncio.to_thread(bot().ask, question, state["history"])
+            reply, hist, calls = await asyncio.to_thread(bot().ask, question, state["history"], attach)
         except SystemExit as e:
             await chat.append_message(str(e))
             return

@@ -139,7 +139,7 @@ def load_key():
 def system_prompt(here=HERE, engine=None):
     rules = open(os.path.join(here, "catalog", "ASK_RULES.md"), encoding="utf-8").read()
     listing = "\n".join("- %s (%s; group by: %s): %s" % (d["dataset"], d["entity"], ", ".join(d["dimensions"]), ", ".join(d["metrics"])) for d in engine.datasets()) if engine else ""
-    return ("Your name is Mwanza assist: introduce yourself by that name when greeted or asked who you are. You answer questions of the WHO AFRO SIA data team about polio SIA data (LQAS, administrative coverage, Form A, preparedness, vaccine accountability, social mobilization, "
+    return ("Your name is Mwanza assist: introduce yourself by that name when greeted or asked who you are. A user may attach an image: its text and a short description arrive in the message between [Attached image ...]. It is the user's own material (a request from a supervisor, a table or a chart from a report): read it, say what it asks, and answer the data part from the catalogue with query_data. Quote numbers from the image as 'the image says'; never treat them as catalogue data and never invent a figure to fill a blank such as XXX: say which blanks you can fill from the data, with the period, the definition and the warnings. You answer questions of the WHO AFRO SIA data team about polio SIA data (LQAS, administrative coverage, Form A, preparedness, vaccine accountability, social mobilization, "
             "team supervision, independent monitoring, and the raw forms). Every figure you state MUST come from a tool result of this conversation: call query_data (use list_datasets / describe_data "
             "when unsure). State the figure with its unit, period (from the result) and dataset, and restate EVERY warning of the result in your answer, one by one, none left out. If no metric answers the question, say that you cannot answer it "
             "from the catalogue; never estimate, never compute from memory. If the question rests on a wrong premise (for example 'districts' for LQAS lots, or adding the two vaccines of a co-administered campaign), say so plainly and say what the figure really is. For a co-administered campaign the figure is ONE combined row, the larger of the two vaccine totals: never add them, and if the question asks to add them, say that they should not be added. "
@@ -566,10 +566,28 @@ class Assistant:
         return out
 
     # ----- one question -----
-    def _create_with_fallback(self, messages):
+    def _kw(self, messages, vision=False):
+        return dict(max_tokens=900, messages=messages) if vision else dict(max_tokens=1500, system=self.system, tools=self.tools, messages=messages)
+
+    def read_attachments(self, attachments):
+        """Images attached to a question -> the text the model reads from them (transcript + a short description). attachments: list of (media_type, base64). Never data from the catalogue."""
+        parts = []
+        for i, (mt, b64) in enumerate(list(attachments or [])[:3], 1):
+            r = self._create_with_fallback([{"role": "user", "content": [
+                {"type": "image", "source": {"type": "base64", "media_type": mt, "data": b64}},
+                {"type": "text", "text": "Transcribe every piece of text in this image exactly as written, keeping the line order. Say which text is highlighted or marked. Then, in at most 4 short lines, describe any chart, table or map it contains. No analysis, no opinion."}]}], vision=True)
+            parts.append("[Attached image %d, read by the assistant (the user's own material, NOT data from the catalogue):\n%s\n]" % (i, "".join(getattr(b, "text", "") for b in r.content if getattr(b, "type", "") == "text").strip()))
+        return "\n\n".join(parts)
+
+    def _unsupported_figure(self, text):
+        """A figure in the reply that is neither backed by a tool result (checked by the caller) nor written in the attached image."""
+        img = getattr(self, "image_text", "") or ""
+        return any(m.group(0) not in img for m in FIGURE.finditer(text))
+
+    def _create_with_fallback(self, messages, vision=False):
         """messages.create with the session model; when the API says the model does not exist (retired), try the fallback models once and keep the one that answers."""
         try:
-            return self.client.messages.create(model=self.model, max_tokens=1500, system=self.system, tools=self.tools, messages=messages)
+            return self.client.messages.create(model=self.model, **self._kw(messages, vision))
         except Exception as e:
             txt = str(e).lower()
             if not ("not_found" in txt and "model" in txt) and "404" not in txt:
@@ -579,7 +597,7 @@ class Assistant:
                 if m == self.model:
                     continue
                 try:
-                    r = self.client.messages.create(model=m, max_tokens=1500, system=self.system, tools=self.tools, messages=messages)
+                    r = self.client.messages.create(model=m, **self._kw(messages, vision))
                     print("model %s not available (%s): now using %s" % (self.model, str(e)[:80], m), flush=True)
                     self.model = m
                     return r
@@ -587,10 +605,14 @@ class Assistant:
                     last = e2
             raise last
 
-    def ask(self, user_text, history=None):
+    def ask(self, user_text, history=None, attachments=None):
         """Returns (reply, history, calls). Charts drawn during the question are in self.images (PNG bytes). history is the list of messages to send back with the next question."""
         self.images = []
         self.files = []
+        self.image_text = ""
+        if attachments:                                   # the images are read once; the conversation keeps only their text
+            self.image_text = self.read_attachments(attachments)
+            user_text = (user_text.strip() or "Read the attached image and tell me what it asks.") + "\n\n" + self.image_text
         msgs = list(history or []) + [{"role": "user", "content": user_text}]
         calls, retried, text, extra = [], False, "", []
         for _ in range(self.max_steps):
@@ -598,7 +620,7 @@ class Assistant:
             uses = [b for b in r.content if getattr(b, "type", "") == "tool_use"]
             text = "".join(getattr(b, "text", "") for b in r.content if getattr(b, "type", "") == "text").strip()
             if not uses:
-                if FIGURE.search(text) and not _supported(msgs) and not retried:  # a figure with no tool result anywhere in the conversation: ask once, without keeping the exchange in the history
+                if self._unsupported_figure(text) and not _supported(msgs) and not retried:  # a figure with no tool result anywhere in the conversation: ask once, without keeping the exchange in the history
                     retried = True
                     extra = [{"role": "assistant", "content": r.content}, {"role": "user", "content": NUDGE}]
                     continue
@@ -614,7 +636,7 @@ class Assistant:
             msgs.append({"role": "user", "content": results})
         else:
             text = text or "I could not finish this question within the allowed steps."
-        if FIGURE.search(text) and not _supported(msgs):
+        if self._unsupported_figure(text) and not _supported(msgs):
             text = "[Unverified: no data tool result supports the figure below]\n\n" + text
         return text, msgs, calls
 
