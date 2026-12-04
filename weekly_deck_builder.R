@@ -25,13 +25,47 @@ WKD_SCOPE_COLS <- 6L
 # than this stays a picture; the maps (thousands of district outlines) are first reduced to ONE picture inside the editable figure (slm_grob), so they pass.
 WKD_VECTOR_MAX_POINTS <- 40000
 wkd_vector_available <- function() requireNamespace("rvg", quietly = TRUE) && requireNamespace("cowplot", quietly = TRUE)
+# Where the legend of a scope map goes. The legend sits INSIDE the panel, in a corner. The bottom left is the usual free corner (the ocean), but a block with land in that corner (Namibia,
+# for East and Southern Africa) would have the legend on top of the map. The four corners of a panel are tried, the legend rectangle is compared with the outline of the selected countries
+# (laid out in the panel with the same shape rule as coord_sf); the bottom left is kept whenever it is nearly free (all of AFRO), otherwise the corner that covers the least land is used. When no corner is clear enough (a block that fills
+# its whole panel) the legend goes under the map instead. Any problem leaves the bottom left. The same corner is used on all panels (the countries do not change from month to month).
+wkd_scope_legend <- function(mp, nc, nr, cw = WKD_CANVAS[["scope"]], ch = cw * WKD_BOX$height / WKD_BOX$width, lw = 0.42, lh = 0.20) {
+  default <- list(pos = c(0, 0.03), just = c(0, 0), outside = FALSE, corner = "BL", overlap = NA_real_)
+  tryCatch({
+    if (!requireNamespace("sf", quietly = TRUE) || !length(mp)) return(default)
+    lay <- Filter(function(l) inherits(l$data, "sf") && (identical(l$aes_params$colour, "black") || identical(l$aes_params$color, "black")), mp[[1]]$layers)
+    if (!length(lay)) return(default)
+    g <- sf::st_make_valid(sf::st_geometry(lay[[1]]$data)); bb <- sf::st_bbox(g)
+    dx <- unname(bb["xmax"] - bb["xmin"]); dy <- unname(bb["ymax"] - bb["ymin"])
+    if (!is.finite(dx) || !is.finite(dy) || dx <= 0 || dy <= 0) return(default)
+    cosf <- if (isTRUE(sf::st_is_longlat(g))) cos(mean(c(bb["ymin"], bb["ymax"])) * pi / 180) else 1
+    Am <- dy / (dx * cosf)                                           # height / width of the map
+    cell_w <- cw / nc; cell_h <- (ch - 0.6) / nr; Ac <- cell_h / cell_w   # of one panel (0.6 in for the title and the caption)
+    if (Am >= Ac) { hf <- 1; wf <- Ac / Am } else { wf <- 1; hf <- Am / Ac }
+    wf <- wf / 1.1; hf <- hf / 1.1                                   # coord_sf expands the limits by 5% on each side
+    x0 <- (1 - wf) / 2; y0 <- (1 - hf) / 2
+    land <- sf::st_union(g)
+    land <- (land - c(unname(bb["xmin"]), unname(bb["ymin"]))) * matrix(c(wf / dx, 0, 0, hf / dy), 2) + c(x0, y0)
+    sf::st_crs(land) <- NA
+    rect <- function(x1, y1, x2, y2) sf::st_sfc(sf::st_polygon(list(matrix(c(x1, y1, x2, y1, x2, y2, x1, y2, x1, y1), ncol = 2, byrow = TRUE))))
+    cand <- list(BL = list(r = rect(0, 0.03, lw, 0.03 + lh), pos = c(0, 0.03), just = c(0, 0)),
+                 BR = list(r = rect(1 - lw, 0.03, 1, 0.03 + lh), pos = c(0.98, 0.03), just = c(1, 0)),
+                 TL = list(r = rect(0, 0.97 - lh, lw, 0.97), pos = c(0, 0.97), just = c(0, 1)),
+                 TR = list(r = rect(1 - lw, 0.97 - lh, 1, 0.97), pos = c(0.98, 0.97), just = c(1, 1)))
+    ov <- vapply(cand, function(k) { i <- suppressWarnings(sf::st_intersection(land, k$r)); if (!length(i)) 0 else as.numeric(sum(sf::st_area(i))) / (lw * lh) }, numeric(1))
+    best <- if (ov[["BL"]] <= 0.04) "BL" else names(ov)[which(ov <= min(ov) + 0.02)[1]]   # the bottom left whenever it is (nearly) free, as before; else the first of BR, TL, TR within 2% of the clearest
+    if (min(ov) > 0.25) return(list(pos = "bottom", just = NULL, outside = TRUE, corner = "under", overlap = min(ov)))
+    list(pos = cand[[best]]$pos, just = cand[[best]]$just, outside = FALSE, corner = best, overlap = ov[[best]])
+  }, error = function(e) default)
+}
 wkd_scope_plot <- function(r) {
   mp <- r$month_plots
   if (length(mp) < 2) return(r$plot)
   tryCatch({
-    mp <- lapply(mp, function(p) p + ggplot2::theme(legend.position = c(0.0, 0.03), legend.justification = c(0, 0), legend.background = ggplot2::element_blank(),
-                                                    legend.box.margin = ggplot2::margin(0, 0, 0, 0), plot.margin = ggplot2::margin(0, 0, 0, 0)))
     n <- length(mp); nc <- if (n <= 3) n else if (n <= 8) 4L else if (n <= 10) 5L else WKD_SCOPE_COLS      # 9 or 10 months: 5 columns x 2 rows (bigger maps than 6 x 2)
+    lg <- wkd_scope_legend(mp, nc, ceiling(n / nc))
+    mp <- lapply(mp, function(p) p + ggplot2::theme(legend.position = lg$pos, legend.justification = if (lg$outside) "center" else lg$just, legend.background = ggplot2::element_blank(),
+                                                    legend.box.margin = ggplot2::margin(0, 0, 0, 0), plot.margin = ggplot2::margin(0, 0, 0, 0)))
     patchwork::wrap_plots(mp, ncol = nc) +
       patchwork::plot_annotation(
         title = "SIA Scope", caption = paste("Source: PEP SIA Repository | \u00a9 WHO AFRO GIS CENTRE | Production Date:", Sys.Date()),
