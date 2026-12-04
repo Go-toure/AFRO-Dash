@@ -61,11 +61,11 @@ shiny-chat-message p:has(> a[href*="charts/"]), .message-content p:has(> a[href*
 shiny-chat-message table, .message-content table { display: block; max-width: 100%; overflow-x: auto; margin: 8px auto; }
 shiny-chat-message pre, .message-content pre { max-width: 100%; overflow-x: auto; }
 /* the attach button of the chat input (native control of recent shinychat): a round (+) like the other chat tools, instead of the stock icon */
-.shiny-chat-btn-attach { display: inline-flex !important; align-items: center; justify-content: center; width: 30px; height: 30px; padding: 0 !important; border: 0 !important; border-radius: 50% !important; background: #eef2f6 !important; color: #475569 !important; cursor: pointer; transition: background .15s, color .15s, transform .15s; }
-.shiny-chat-btn-attach:hover { background: #dbe3ec !important; color: #0f172a !important; transform: scale(1.06); }
+.shiny-chat-btn-attach { display: inline-flex !important; align-items: center; justify-content: center; width: 28px; height: 28px; padding: 0 !important; border: 0 !important; border-radius: 50% !important; background: transparent !important; color: #94a3b8 !important; box-shadow: none !important; cursor: pointer; transition: background .15s, color .15s; }
+.shiny-chat-btn-attach:hover, .shiny-chat-btn-attach:focus-visible { background: #f1f5f9 !important; color: #475569 !important; }
 .shiny-chat-btn-attach svg { display: none !important; }
-.shiny-chat-btn-attach ~ div { text-indent: 26px; }   /* the text and the placeholder start after the (+) (indent is inherited, the bar keeps its size) */
-.shiny-chat-btn-attach::before { content: "+"; font-size: 24px; font-weight: 300; line-height: 1; margin-top: -2px; }
+.shiny-chat-btn-attach::before { content: "+"; font-size: 24px; font-weight: 200; line-height: 1; margin-top: -2px; }
+.shiny-chat-btn-attach ~ div { text-indent: 14px; }   /* the text and the placeholder start right after the (+) (indent is inherited, the bar keeps its size) */
 /* attach row: a quiet pill with a paperclip, a thumbnail chip once an image is attached, paste and drop supported */
 .att-row { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin: 2px 0 8px; min-height: 34px; }
 .att-pill { display: inline-flex; align-items: center; gap: 7px; padding: 6px 13px; border: 1px solid #d0d7de; border-radius: 999px; background: #fff; color: #334155; font-size: 13px; font-weight: 500; cursor: pointer; transition: background .15s, border-color .15s, box-shadow .15s; }
