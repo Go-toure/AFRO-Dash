@@ -24,6 +24,66 @@ shiny-chat-message img, .message-content img, .markdown img { display: block; ma
 shiny-chat-message p:has(> a[href*="charts/"]), .message-content p:has(> a[href*="charts/"]) { text-align: center; margin: 4px 0 12px; }
 shiny-chat-message table, .message-content table { display: block; max-width: 100%; overflow-x: auto; margin: 8px auto; }
 shiny-chat-message pre, .message-content pre { max-width: 100%; overflow-x: auto; }
+/* attach row: a quiet pill with a paperclip, a thumbnail chip once an image is attached, paste and drop supported */
+.att-row { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin: 2px 0 8px; min-height: 34px; }
+.att-pill { display: inline-flex; align-items: center; gap: 7px; padding: 6px 13px; border: 1px solid #d0d7de; border-radius: 999px; background: #fff; color: #334155; font-size: 13px; font-weight: 500; cursor: pointer; transition: background .15s, border-color .15s, box-shadow .15s; }
+.att-pill:hover { background: #f1f5f9; border-color: #94a3b8; box-shadow: 0 1px 3px rgba(15,23,42,.08); }
+.att-pill svg { width: 16px; height: 16px; stroke: currentColor; fill: none; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+.att-hint { color: #94a3b8; font-size: 12px; }
+.att-chip { display: inline-flex; align-items: center; gap: 8px; padding: 3px 6px 3px 3px; border: 1px solid #cbd5e1; border-radius: 10px; background: #f8fafc; max-width: 100%; }
+.att-chip[hidden], .att-hint[hidden] { display: none; }
+.att-chip img { width: 34px; height: 34px; object-fit: cover; border-radius: 7px; }
+.att-chip .att-name { font-size: 12.5px; color: #334155; max-width: 220px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.att-chip .att-ready { font-size: 11px; color: #0f766e; background: #ccfbf1; border-radius: 999px; padding: 1px 7px; }
+.att-chip button { border: 0; background: transparent; color: #64748b; font-size: 18px; line-height: 1; width: 22px; height: 22px; border-radius: 50%; cursor: pointer; }
+.att-chip button:hover { background: #e2e8f0; color: #0f172a; }
+body.att-drop::after { content: "Drop the image to attach it"; position: fixed; inset: 0; display: flex; align-items: center; justify-content: center; font-size: 20px; color: #0f766e; background: rgba(240,253,250,.88); border: 3px dashed #14b8a6; z-index: 9999; pointer-events: none; }
+"""
+
+ATTACH_HTML = """
+<div class="att-row" id="att-row">
+  <button type="button" class="att-pill" id="att-btn" title="Attach an image: a screenshot of a request, a table or a chart">
+    <svg viewBox="0 0 24 24"><path d="M21.4 11.1l-9.2 9.2a5.5 5.5 0 0 1-7.8-7.8l9.2-9.2a3.7 3.7 0 0 1 5.2 5.2l-9.2 9.2a1.8 1.8 0 0 1-2.6-2.6l8.5-8.5"/></svg>Attach image</button>
+  <span class="att-hint" id="att-hint">or paste (Ctrl+V) or drop a screenshot</span>
+  <span class="att-chip" id="att-chip" hidden><img id="att-thumb" alt=""><span class="att-name" id="att-name"></span><span class="att-ready">sent with your next question</span><button type="button" id="att-x" aria-label="Remove the image">\u00d7</button></span>
+  <input type="file" id="att-file" accept="image/*" hidden>
+</div>
+"""
+
+ATTACH_JS = """
+(function () {
+  var $ = function (id) { return document.getElementById(id); };
+  function send(v) { if (window.Shiny && Shiny.setInputValue) Shiny.setInputValue("img_data", v, { priority: "event" }); }
+  function clear() { if ($("att-chip")) { $("att-chip").hidden = true; $("att-hint").hidden = false; $("att-thumb").removeAttribute("src"); $("att-file").value = ""; } send(null); }
+  function take(file) {
+    if (!file || !/^image\\//.test(file.type)) return;
+    var r = new FileReader();
+    r.onload = function () {
+      var im = new Image();
+      im.onload = function () {
+        var k = Math.min(1, 1568 / Math.max(im.width, im.height)), c = document.createElement("canvas");
+        c.width = Math.max(1, Math.round(im.width * k)); c.height = Math.max(1, Math.round(im.height * k));
+        var g = c.getContext("2d"); g.fillStyle = "#fff"; g.fillRect(0, 0, c.width, c.height); g.drawImage(im, 0, 0, c.width, c.height);
+        var url = c.toDataURL("image/jpeg", 0.88), name = file.name || "pasted image";
+        $("att-thumb").src = url; $("att-name").textContent = name; $("att-chip").hidden = false; $("att-hint").hidden = true;
+        send({ name: name, media_type: "image/jpeg", data: url.split(",")[1], ts: Date.now() });
+      };
+      im.src = r.result;
+    };
+    r.readAsDataURL(file);
+  }
+  function init() {
+    if (!$("att-btn") || $("att-btn").dataset.ready) return; $("att-btn").dataset.ready = "1";
+    $("att-btn").addEventListener("click", function () { $("att-file").click(); });
+    $("att-file").addEventListener("change", function () { take(this.files[0]); });
+    $("att-x").addEventListener("click", clear);
+  }
+  document.addEventListener("DOMContentLoaded", init); init(); setTimeout(init, 500);
+  document.addEventListener("paste", function (e) { var it = (e.clipboardData || {}).items || []; for (var i = 0; i < it.length; i++) if (it[i].type.indexOf("image/") === 0) { take(it[i].getAsFile()); e.preventDefault(); break; } });
+  ["dragenter", "dragover"].forEach(function (n) { window.addEventListener(n, function (e) { if (e.dataTransfer && Array.prototype.indexOf.call(e.dataTransfer.types || [], "Files") >= 0) { e.preventDefault(); document.body.classList.add("att-drop"); } }); });
+  ["dragleave", "drop"].forEach(function (n) { window.addEventListener(n, function (e) { document.body.classList.remove("att-drop"); if (n === "drop" && e.dataTransfer && e.dataTransfer.files.length) { e.preventDefault(); take(e.dataTransfer.files[0]); } }); });
+  document.addEventListener("shiny:connected", function () { if (window.Shiny && Shiny.addCustomMessageHandler) Shiny.addCustomMessageHandler("att_clear", clear); });
+})();
 """
 
 app_ui = ui.page_fillable(
@@ -31,7 +91,8 @@ app_ui = ui.page_fillable(
     ui.p("Ask about LQAS, administrative coverage, Form A, preparedness, vaccine accountability, social mobilization, team supervision, independent monitoring or the raw forms. "
          "Every figure comes from the catalogue engine and is shown with its unit, period and warnings.", class_="text-muted"),
     ui.tags.style(CSS),
-    ui.input_file("img", "Attach an image (used with your next question)", accept=[".png", ".jpg", ".jpeg", ".webp", ".gif"], multiple=False, button_label="Attach image", placeholder="screenshot of a request, table or chart"),
+    ui.HTML(ATTACH_HTML),
+    ui.tags.script(ATTACH_JS),
     ui.chat_ui("chat"),
     title="Mwanza assist",
 )
@@ -43,21 +104,6 @@ def trim(hist, keep=20):
     while cut < len(hist) and not (hist[cut].get("role") == "user" and isinstance(hist[cut].get("content"), str)):
         cut += 1
     return hist[cut:]
-
-
-def read_image_file(path):
-    """An uploaded image -> (media_type, base64): reduced to 1568 px on the long side (what the model reads) and under the 5 MB limit."""
-    import base64, io
-    from PIL import Image
-    im = Image.open(path); im.load()
-    if max(im.size) > 1568:
-        k = 1568.0 / max(im.size); im = im.resize((max(1, int(im.width * k)), max(1, int(im.height * k))))
-    buf = io.BytesIO()
-    if im.mode in ("RGBA", "LA", "P"):
-        im.convert("RGBA").save(buf, "PNG"); mt = "image/png"
-    else:
-        im.convert("RGB").save(buf, "JPEG", quality=88); mt = "image/jpeg"
-    return mt, base64.b64encode(buf.getvalue()).decode("ascii")
 
 
 def server(input, output, session):
@@ -78,14 +124,15 @@ def server(input, output, session):
         ui_in = chat.user_input()
         question = getattr(ui_in, "text", ui_in)  # newer shinychat returns (text, attachments), older ones the text
         attach = None
-        up = input.img()
-        if up and up[0]["datapath"] != state["img_used"]:      # an upload is used once, with the question typed after it
-            state["img_used"] = up[0]["datapath"]
-            try:
-                attach = [read_image_file(up[0]["datapath"])]
-            except Exception as e:
-                await chat.append_message("I could not read that image (%s). Attach a PNG, JPG, WEBP or GIF." % str(e)[:120])
-                return
+        if input.img_data.is_set() and input.img_data():            # sent by the page (reduced to 1568 px); used once, then the chip is cleared
+            up = input.img_data()
+            if up.get("ts") != state["img_used"]:
+                state["img_used"] = up.get("ts")
+                if len(up.get("data", "")) > 6_000_000:
+                    await chat.append_message("That image is too large (over 4 MB). Attach a smaller screenshot.")
+                    return
+                attach = [(up.get("media_type", "image/jpeg"), up["data"])]
+                await session.send_custom_message("att_clear", {})
         try:
             reply, hist, calls = await asyncio.to_thread(bot().ask, question, state["history"], attach)
         except SystemExit as e:

@@ -6,4 +6,3 @@ pyarrow
 openpyxl
 pyreadr
 matplotlib
-pillow
