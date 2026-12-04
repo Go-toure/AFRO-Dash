@@ -235,7 +235,7 @@ NUDGE = "You stated a figure without a data tool result in this conversation. Us
 
 
 class Assistant:
-    def __init__(self, engine=None, client=None, model=None, max_steps=6):
+    def __init__(self, engine=None, client=None, model=None, max_steps=6, allow_jobs=True):
         self.engine = engine or Engine()
         self.model = model or DEFAULT_MODEL
         self.max_steps = max_steps
@@ -243,7 +243,7 @@ class Assistant:
         self.files = []   # (path, name): files made during a question (a deck, a map) that the page offers as downloads
         self.system = system_prompt(self.engine.here, self.engine)
         self.tools = build_tools(self.engine)
-        self.jobs = self._jobs_module()
+        self.jobs = self._jobs_module() if allow_jobs else None   # allow_jobs=False: a page opened by someone else than the owner of the computer gets the figures but cannot start pipeline jobs
         if self.jobs:
             jobs = sorted(self.jobs.JOBS) + sorted(self.jobs.CHAINS)
             for t in copy.deepcopy(JOB_TOOLS):
