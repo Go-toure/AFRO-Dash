@@ -65,10 +65,10 @@ admin_coverage_country_month_gg <- function(dist_df, block_display = "All Countr
   fills <- c("95% or more" = C$green, "80 to 94%" = C$gold, "Below 80%" = C$red)
   ggplot2::ggplot(d, ggplot2::aes(mlab, k, fill = band, text = tip)) +
     ggplot2::geom_tile(width = 0.94, height = 0.92) +
-    ggplot2::geom_text(ggplot2::aes(label = name, colour = band == "80 to 94%"), size = tsz(2.35), lineheight = 0.88,
+    ggplot2::geom_text(ggplot2::aes(label = name, colour = band == "80 to 94%"), size = tsz(2.35 * admin_box_up(max(table(d$mlab)))), lineheight = 0.88,
                        fontface = "bold", show.legend = FALSE) +
     ggplot2::geom_text(data = cnt, ggplot2::aes(mlab, nc + 0.9, label = paste0(nc, ifelse(nc == 1, " country", " countries"))),
-                       inherit.aes = FALSE, size = tsz(3), colour = C$muted) +
+                       inherit.aes = FALSE, size = tsz(3 * admin_box_up(max(table(d$mlab)))), colour = C$muted) +
     ggplot2::scale_colour_manual(values = c("TRUE" = C$text, "FALSE" = "white"), guide = "none") +
     ggplot2::scale_fill_manual(values = fills, drop = FALSE, name = NULL) +
     ggplot2::scale_x_discrete(drop = FALSE) +
@@ -83,9 +83,9 @@ admin_coverage_country_month_gg <- function(dist_df, block_display = "All Countr
     ggplot2::theme(
       plot.title = ggplot2::element_text(face = "bold", colour = C$navy, size = tsz(15), family = "serif"),
       plot.subtitle = ggplot2::element_text(colour = C$muted, size = tsz(9.5)),
-      plot.caption = ggplot2::element_text(colour = C$muted, size = tsz(8), hjust = 0),
+      plot.caption = ggplot2::element_text(colour = C$muted, size = tsz(8 * admin_box_up(max(table(d$mlab)))), hjust = 0),
       plot.title.position = "plot", plot.caption.position = "plot",
-      axis.text.x = ggplot2::element_text(colour = C$text, size = tsz(10), face = "bold"),
+      axis.text.x = ggplot2::element_text(colour = C$text, size = tsz(10 * admin_box_up(max(table(d$mlab)))), face = "bold"),
       panel.grid = ggplot2::element_blank(),
       legend.position = if (show_legend) "top" else "none", legend.justification = "left",
       plot.margin = ggplot2::margin(10, 14, 8, 10),
@@ -99,6 +99,10 @@ admin_country_month_height <- function(dist_df) {
 }
 # slide mode (slides_modern.R): no figure title or legend row, a compact card strip, the chart takes the rest of the slide
 admin_slide_mode <- function() isTRUE(get0("SLM_COMPACT", ifnotfound = FALSE))
+# A SMALL selection (a block of 5 countries: 3 boxes high) leaves room, so on a slide the text inside the boxes, the month labels and the caption are bigger (60% for 4 countries or fewer, 30% for 5 or 6)
+# and the card strip is taller; a large selection (all of AFRO) keeps exactly the sizes and proportions it had. The cards keep their size.
+# the text INSIDE the boxes grows less when many countries are stacked in a month (a block of 5 countries: 3 boxes high; all of AFRO: 10 or more), so two lines of text always fit in a box
+admin_box_up <- function(nmax) if (!admin_slide_mode()) 1 else if (nmax <= 4) 1.6 else if (nmax <= 6) 1.3 else 1      # 7 or more countries stacked (all of AFRO): the original sizes, unchanged
 admin_card_slide_mm <- function() get0("SLM_CARD_MM", ifnotfound = c(label = 4.51, value = 11.27, sub = 4.35))
 admin_country_month_height_cards <- function(dist_df) admin_country_month_height(dist_df) + (if (admin_slide_mode()) 1.6 else 1.7)
 
@@ -172,21 +176,23 @@ admin_cm_with_cards_gg <- function(dist_df, block_display = "All Countries", per
   C <- ADMIN_HM_COL
   cards <- admin_cm_cards(dist_df, metrics)
   k <- length(cards)
+  card_y <- if (admin_slide_mode() && max(table(admin_coverage_country_month_data(dist_df)$floor_date)) <= 6) c(0.51, 0.85, 0.31) else c(0.55, 0.80, 0.36)   # value, label, detail (small selection: a taller strip, more air)
   cd <- do.call(rbind, lapply(seq_along(cards), function(i)
     data.frame(i = i, value = cards[[i]]$value, label = cards[[i]]$label, sub = stringr::str_wrap(cards[[i]]$sub, if (isTRUE(get0("SLM_COMPACT", ifnotfound = FALSE))) round(165 / k) else round(125 / k)),
                col = cards[[i]]$col, stringsAsFactors = FALSE)))
   cp <- ggplot2::ggplot(cd) +
     ggplot2::geom_rect(ggplot2::aes(xmin = i - 0.47, xmax = i + 0.47, ymin = 0, ymax = 1), fill = "#F7F9F6", colour = "#E3E8E1") +
     ggplot2::geom_rect(ggplot2::aes(xmin = i - 0.47, xmax = i - 0.455, ymin = 0, ymax = 1, fill = col)) +
-    ggplot2::geom_text(ggplot2::aes(i - 0.40, if (admin_slide_mode()) 0.55 else 0.74, label = value, colour = col, size = admin_card_mm(value, if (admin_slide_mode()) admin_card_slide_mm()[["value"]] else 8.5, if (admin_slide_mode()) 690 / k else 118 * 4 / k)), hjust = 0, fontface = "bold") +
+    ggplot2::geom_text(ggplot2::aes(i - 0.40, if (admin_slide_mode()) card_y[1] else 0.74, label = value, colour = col, size = admin_card_mm(value, if (admin_slide_mode()) admin_card_slide_mm()[["value"]] else 8.5, if (admin_slide_mode()) 690 / k else 118 * 4 / k)), hjust = 0, fontface = "bold") +
     ggplot2::scale_size_identity() +
-    ggplot2::geom_text(ggplot2::aes(i - 0.40, if (admin_slide_mode()) 0.80 else 0.47, label = if (admin_slide_mode()) toupper(stringr::str_wrap(label, 28)) else stringr::str_wrap(label, 17)), hjust = 0, size = if (admin_slide_mode()) admin_card_slide_mm()[["label"]] else 3.7, fontface = "bold", colour = C$text, lineheight = 0.9) +
-    ggplot2::geom_text(ggplot2::aes(i - 0.40, if (admin_slide_mode()) 0.36 else 0.17, label = sub), hjust = 0, size = if (admin_slide_mode()) admin_card_slide_mm()[["sub"]] else 3.0, colour = C$muted, lineheight = 0.95, vjust = if (admin_slide_mode()) 1 else 0.5) +
+    ggplot2::geom_text(ggplot2::aes(i - 0.40, if (admin_slide_mode()) card_y[2] else 0.47, label = if (admin_slide_mode()) toupper(stringr::str_wrap(label, 28)) else stringr::str_wrap(label, 17)), hjust = 0, size = if (admin_slide_mode()) admin_card_slide_mm()[["label"]] else 3.7, fontface = "bold", colour = C$text, lineheight = 0.9) +
+    ggplot2::geom_text(ggplot2::aes(i - 0.40, if (admin_slide_mode()) card_y[3] else 0.17, label = sub), hjust = 0, size = if (admin_slide_mode()) admin_card_slide_mm()[["sub"]] else 3.0, colour = C$muted, lineheight = 0.95, vjust = if (admin_slide_mode()) 1 else 0.5) +
     ggplot2::scale_fill_identity() + ggplot2::scale_colour_identity() +
     ggplot2::coord_cartesian(xlim = c(0.5, k + 0.5), ylim = c(0, 1), expand = FALSE) +
     ggplot2::theme_void() + ggplot2::theme(plot.background = ggplot2::element_rect(fill = "white", colour = NA),
                                            plot.margin = ggplot2::margin(6, 14, 0, 10))
   main <- admin_coverage_country_month_gg(dist_df, block_display, period_text, show_title = FALSE, show_legend = FALSE)
+  small_sel <- admin_slide_mode() && max(table(admin_coverage_country_month_data(dist_df)$floor_date)) <= 6
   # header: title on the left, legend on the right of the same row, subtitle underneath
   li <- admin_cm_legend_items()
   lg <- data.frame(x = c(0.05, 2.1, 3.9)[seq_along(li)], label = vapply(li, `[[`, "", "label"),
@@ -204,7 +210,7 @@ admin_cm_with_cards_gg <- function(dist_df, block_display = "All Countries", per
     ggplot2::theme_void() +
     ggplot2::theme(plot.background = ggplot2::element_rect(fill = "white", colour = NA),
                    plot.margin = ggplot2::margin(6, 14, 0, 10))
-  if (admin_slide_mode()) return(patchwork::wrap_plots(cp, main, ncol = 1, heights = c(2, 10)))
+  if (admin_slide_mode()) return(patchwork::wrap_plots(cp, main, ncol = 1, heights = c(if (small_sel) 3 else 2, 10)))
   patchwork::wrap_plots(hd, cp, main, ncol = 1, heights = c(1.5, 2.6, 10))
 }
 
@@ -312,10 +318,10 @@ admin_vacc_gg <- function(doses_df, block_display = "All Countries", period_text
   fills <- setNames(vapply(ADMIN_VACC_BINS, `[[`, "", "col"), vapply(ADMIN_VACC_BINS, `[[`, "", "label"))
   ggplot2::ggplot(d, ggplot2::aes(mlab, k, fill = bin, text = tip)) +
     ggplot2::geom_tile(width = 0.94, height = 0.92) +
-    ggplot2::geom_text(ggplot2::aes(label = name, colour = txt), size = tsz(2.6), lineheight = 0.9,
+    ggplot2::geom_text(ggplot2::aes(label = name, colour = txt), size = tsz(2.6 * admin_box_up(max(table(d$mlab)))), lineheight = 0.9,
                        fontface = "bold", show.legend = FALSE) +
     ggplot2::geom_text(data = cnt, ggplot2::aes(mlab, nc + 0.9, label = paste0(format(round(tot, 1), nsmall = 1), " M")),
-                       inherit.aes = FALSE, size = tsz(3.1), fontface = "bold", colour = C$navy) +
+                       inherit.aes = FALSE, size = tsz(3.1 * admin_box_up(max(table(d$mlab)))), fontface = "bold", colour = C$navy) +
     ggplot2::scale_colour_manual(values = c(dark = C$text, light = "white"), guide = "none") +
     ggplot2::scale_fill_manual(values = fills, drop = FALSE, name = NULL) +
     ggplot2::scale_x_discrete(drop = FALSE) +
@@ -330,9 +336,9 @@ admin_vacc_gg <- function(doses_df, block_display = "All Countries", period_text
     ggplot2::theme(
       plot.title = ggplot2::element_text(face = "bold", colour = C$navy, size = tsz(15), family = "serif"),
       plot.subtitle = ggplot2::element_text(colour = C$muted, size = tsz(9.5)),
-      plot.caption = ggplot2::element_text(colour = C$muted, size = tsz(8), hjust = 0),
+      plot.caption = ggplot2::element_text(colour = C$muted, size = tsz(8 * admin_box_up(max(table(d$mlab)))), hjust = 0),
       plot.title.position = "plot", plot.caption.position = "plot",
-      axis.text.x = ggplot2::element_text(colour = C$text, size = tsz(10), face = "bold"),
+      axis.text.x = ggplot2::element_text(colour = C$text, size = tsz(10 * admin_box_up(max(table(d$mlab)))), face = "bold"),
       panel.grid = ggplot2::element_blank(),
       legend.position = if (show_legend) "top" else "none", legend.justification = "left",
       plot.margin = ggplot2::margin(10, 14, 8, 10),
@@ -349,21 +355,23 @@ admin_vacc_height_cards <- function(doses_df) admin_vacc_height(doses_df) + (if 
 admin_vacc_with_cards_gg <- function(doses_df, block_display = "All Countries", period_text = "", metrics = NULL) {
   C <- ADMIN_HM_COL
   cards <- admin_vacc_cards(doses_df, metrics); k <- length(cards)
+  card_y <- if (admin_slide_mode() && max(table(admin_vacc_data(doses_df)$floor_date)) <= 6) c(0.51, 0.85, 0.31) else c(0.55, 0.80, 0.36)   # value, label, detail (small selection: a taller strip, more air)
   cd <- do.call(rbind, lapply(seq_along(cards), function(i)
     data.frame(i = i, value = cards[[i]]$value, label = cards[[i]]$label, sub = stringr::str_wrap(cards[[i]]$sub, if (isTRUE(get0("SLM_COMPACT", ifnotfound = FALSE))) round(165 / k) else round(125 / k)),
                col = cards[[i]]$col, stringsAsFactors = FALSE)))
   cp <- ggplot2::ggplot(cd) +
     ggplot2::geom_rect(ggplot2::aes(xmin = i - 0.47, xmax = i + 0.47, ymin = 0, ymax = 1), fill = "#F7F9F6", colour = "#E3E8E1") +
     ggplot2::geom_rect(ggplot2::aes(xmin = i - 0.47, xmax = i - 0.455, ymin = 0, ymax = 1, fill = col)) +
-    ggplot2::geom_text(ggplot2::aes(i - 0.40, if (admin_slide_mode()) 0.55 else 0.74, label = value, colour = col, size = admin_card_mm(value, if (admin_slide_mode()) admin_card_slide_mm()[["value"]] else 8, if (admin_slide_mode()) 690 / k else 118 * 4 / k)), hjust = 0, fontface = "bold") +
+    ggplot2::geom_text(ggplot2::aes(i - 0.40, if (admin_slide_mode()) card_y[1] else 0.74, label = value, colour = col, size = admin_card_mm(value, if (admin_slide_mode()) admin_card_slide_mm()[["value"]] else 8, if (admin_slide_mode()) 690 / k else 118 * 4 / k)), hjust = 0, fontface = "bold") +
     ggplot2::scale_size_identity() +
-    ggplot2::geom_text(ggplot2::aes(i - 0.40, if (admin_slide_mode()) 0.80 else 0.47, label = if (admin_slide_mode()) toupper(stringr::str_wrap(label, 28)) else stringr::str_wrap(label, 17)), hjust = 0, size = if (admin_slide_mode()) admin_card_slide_mm()[["label"]] else 3.7, fontface = "bold", colour = C$text, lineheight = 0.9) +
-    ggplot2::geom_text(ggplot2::aes(i - 0.40, if (admin_slide_mode()) 0.36 else 0.17, label = sub), hjust = 0, size = if (admin_slide_mode()) admin_card_slide_mm()[["sub"]] else 3.0, colour = C$muted, lineheight = 0.95, vjust = if (admin_slide_mode()) 1 else 0.5) +
+    ggplot2::geom_text(ggplot2::aes(i - 0.40, if (admin_slide_mode()) card_y[2] else 0.47, label = if (admin_slide_mode()) toupper(stringr::str_wrap(label, 28)) else stringr::str_wrap(label, 17)), hjust = 0, size = if (admin_slide_mode()) admin_card_slide_mm()[["label"]] else 3.7, fontface = "bold", colour = C$text, lineheight = 0.9) +
+    ggplot2::geom_text(ggplot2::aes(i - 0.40, if (admin_slide_mode()) card_y[3] else 0.17, label = sub), hjust = 0, size = if (admin_slide_mode()) admin_card_slide_mm()[["sub"]] else 3.0, colour = C$muted, lineheight = 0.95, vjust = if (admin_slide_mode()) 1 else 0.5) +
     ggplot2::scale_fill_identity() + ggplot2::scale_colour_identity() +
     ggplot2::coord_cartesian(xlim = c(0.5, k + 0.5), ylim = c(0, 1), expand = FALSE) +
     ggplot2::theme_void() + ggplot2::theme(plot.background = ggplot2::element_rect(fill = "white", colour = NA),
                                            plot.margin = ggplot2::margin(6, 14, 0, 10))
   main <- admin_vacc_gg(doses_df, block_display, period_text, show_title = FALSE, show_legend = FALSE)
+  small_sel <- admin_slide_mode() && max(table(admin_vacc_data(doses_df)$floor_date)) <= 6
   li <- ADMIN_VACC_BINS
   lg <- data.frame(x = c(0.05, 1.75, 3.45, 5.15)[seq_along(li)], label = vapply(li, `[[`, "", "label"),
                    col = vapply(li, `[[`, "", "col"), stringsAsFactors = FALSE)
@@ -379,6 +387,6 @@ admin_vacc_with_cards_gg <- function(doses_df, block_display = "All Countries", 
     ggplot2::theme_void() +
     ggplot2::theme(plot.background = ggplot2::element_rect(fill = "white", colour = NA),
                    plot.margin = ggplot2::margin(6, 14, 0, 10))
-  if (admin_slide_mode()) return(patchwork::wrap_plots(cp, main, ncol = 1, heights = c(2, 10)))
+  if (admin_slide_mode()) return(patchwork::wrap_plots(cp, main, ncol = 1, heights = c(if (small_sel) 3 else 2, 10)))
   patchwork::wrap_plots(hd, cp, main, ncol = 1, heights = c(1.5, 2.6, 10))
 }

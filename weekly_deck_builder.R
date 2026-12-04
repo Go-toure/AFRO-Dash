@@ -1,6 +1,6 @@
 # weekly_deck_builder.R -- the weekly technical meeting deck of the "Generate Slides" tab.   Author: Gorgui Ba Toure
 # One click: reload the latest data files, draw the slides of the weekly technical meeting for the LAST 12 MONTHS, all of AFRO, and put them in the
-# deck template (www/weekly_technical_template.pptx: the layout of the SIA weekly update, titles and the AFRO-SIA_DASBOARD link already on the slides).
+# deck template (www/weekly_technical_template.pptx: the layout of the SIA weekly update, titles and the AFRO-SIA_DASHBOARD link already on the slides).
 # The figures are the dashboard's own (slides_modern.R, the same code as the Admin, LQAS, Reasons and IM Overview tabs and as assistant_py/weekly_deck.R).
 # A slide that cannot be drawn keeps its place with a note, so the slides never shift.
 #
@@ -9,13 +9,13 @@
 
 WKD_MONTHS   <- 12L
 WKD_TEMPLATE <- file.path("www", "weekly_technical_template.pptx")
-# where a figure goes on a slide (inches): everything under the title bar and above the AFRO-SIA_DASBOARD link, edge to edge. Every figure that is taller than this area is DRAWN
+# where a figure goes on a slide (inches): everything under the title bar and above the AFRO-SIA_DASHBOARD link, edge to edge. Every figure that is taller than this area is DRAWN
 # at the shape of the area (not shrunk into it), so it fills the slide with the text at its normal size; a figure that is naturally wider and shorter (the IM key numbers) fills the width.
 WKD_BOX      <- list(left = 0.10, top = 0.58, width = 13.13, height = 6.30)
 # Text size on the slide. The text of a figure has a fixed size in points, so drawing the figure on a WIDER canvas and fitting that canvas to the slide makes the text
 # smaller relative to the figure (18 in instead of 13 = 72% of the size). Every slide, the Independent Monitoring ones included, is on the same canvas, so the text has the same scale on all ten.
 # Raise a number to make that slide's text smaller, lower it to make it bigger. WKD_DPI keeps the picture sharp: 200 dpi on a canvas of 18 in is about 275 dpi on the slide.
-WKD_CANVAS   <- c(default = 18, scope = 15)      # one width for all slides; a slide listed here gets its own: the scope maps are on 15 in, so they are 20% bigger on the slide (text kept at about the same size by WKD_SCOPE_TEXT)
+WKD_CANVAS   <- c(default = 18, scope = 15, m_im_cards = 15)      # one width for all slides; a slide listed here gets its own: the scope maps are on 15 in, so they are 20% bigger on the slide (text kept at about the same size by WKD_SCOPE_TEXT)
 WKD_SCOPE_TEXT <- 0.8                            # text scale of the scope slide (1 = the dashboard's original sizes): lower = smaller text next to the maps
 WKD_DPI      <- 200
 # The scope maps for the slide: the dashboard puts the legend to the right of each map, which leaves a map only as wide as half its panel. On the slide the 12 monthly maps
@@ -31,7 +31,7 @@ wkd_scope_plot <- function(r) {
   tryCatch({
     mp <- lapply(mp, function(p) p + ggplot2::theme(legend.position = c(0.0, 0.03), legend.justification = c(0, 0), legend.background = ggplot2::element_blank(),
                                                     legend.box.margin = ggplot2::margin(0, 0, 0, 0), plot.margin = ggplot2::margin(0, 0, 0, 0)))
-    n <- length(mp); nc <- if (n <= 3) n else if (n <= 8) 4L else WKD_SCOPE_COLS
+    n <- length(mp); nc <- if (n <= 3) n else if (n <= 8) 4L else if (n <= 10) 5L else WKD_SCOPE_COLS      # 9 or 10 months: 5 columns x 2 rows (bigger maps than 6 x 2)
     patchwork::wrap_plots(mp, ncol = nc) +
       patchwork::plot_annotation(
         title = "SIA Scope", caption = paste("Source: PEP SIA Repository | \u00a9 WHO AFRO GIS CENTRE | Production Date:", Sys.Date()),
@@ -181,7 +181,7 @@ wkd_shrink_group <- function(sl, sc, left, top, w, h, cw, ch) {
 }
 
 # ---- 3. the deck --------------------------------------------------------------------------------------------------------
-# One figure per slide of the template, in order. The slide keeps its title bar and its AFRO-SIA_DASBOARD link; last week's pictures are removed first.
+# One figure per slide of the template, in order. The slide keeps its title bar and its AFRO-SIA_DASHBOARD link; last week's pictures are removed first.
 wkd_assemble <- function(figs, out_file, template = WKD_TEMPLATE, box = WKD_BOX, editable = FALSE) {
   notes <- character(0)
   if (editable && !wkd_vector_available()) {
@@ -199,7 +199,8 @@ wkd_assemble <- function(figs, out_file, template = WKD_TEMPLATE, box = WKD_BOX,
       next
     }
     sc <- min(box$width / fg$w, box$height / fg$h); w <- fg$w * sc; h <- fg$h * sc
-    loc <- officer::ph_location(left = box$left + (box$width - w) / 2, top = box$top + (box$height - h) / 2, width = w, height = h)
+    top_y <- if (h < 0.75 * box$height) box$top + 0.12 else box$top + (box$height - h) / 2      # a short figure (the IM key numbers) sits under the title, not in the middle of an empty slide
+    loc <- officer::ph_location(left = box$left + (box$width - w) / 2, top = top_y, width = w, height = h)
     done <- FALSE
     if (editable && !is.null(fg$grob)) {
       lab <- if (!is.null(fg$label)) fg$label else paste("Slide", i)
@@ -209,7 +210,7 @@ wkd_assemble <- function(figs, out_file, template = WKD_TEMPLATE, box = WKD_BOX,
         done <- tryCatch({
           # drawn at the canvas size, then shrunk onto the slide with its text (wkd_shrink_group)
           pres <- officer::ph_with(pres, rvg::dml(ggobj = cowplot::ggdraw(fg$grob)), location = officer::ph_location(left = 0, top = 0, width = fg$w, height = fg$h))
-          if (!wkd_shrink_group(pres$slide$get_slide(i)$get(), w / fg$w, box$left + (box$width - w) / 2, box$top + (box$height - h) / 2, w, h, fg$w, fg$h))
+          if (!wkd_shrink_group(pres$slide$get_slide(i)$get(), w / fg$w, box$left + (box$width - w) / 2, top_y, w, h, fg$w, fg$h))
             stop("the editable shapes were not found in the slide")
           if (isTRUE(fg$rasterized > 0)) notes <- c(notes, sprintf("%s: the map is one picture inside the slide; text, bars, legends and axes are editable", lab))
           TRUE },

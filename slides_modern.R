@@ -20,6 +20,31 @@ SLM_KEYS <- names(SLM_LABELS)
 # Text size (ggplot mm) of every card on the slides: the size of the LQAS performance cards (label 2.8, value 7, detail 2.7 at the dashboard text scale 1.15 x 1.4).
 # One definition so that the cards of all slides read the same.
 SLM_CARD_MM <- c(label = 4.51, value = 11.27, sub = 4.35)
+# figures that are always drawn as tall as the slide area (their blocks grow with the slide) even when their natural height is under 5 in: the two admin charts
+SLM_FILL_KEYS <- c("m_admin_vacc", "m_admin_cov")
+# a takeaway banner (dark teal strip, white text) under a figure, like the ones of the LQAS and social mobilisation slides; the text is built from numbers the figure already shows.
+# Any problem leaves the figure as it was.
+slm_banner <- function(plot, txt, frac = 0.085) {
+  if (is.null(plot) || is.null(txt) || length(txt) != 1 || is.na(txt) || !nzchar(txt) || !requireNamespace("patchwork", quietly = TRUE)) return(plot)
+  tryCatch({
+    b <- ggplot2::ggplot() + ggplot2::annotate("rect", xmin = 0, xmax = 1, ymin = 0, ymax = 1, fill = "#14454F", colour = NA) +
+      ggplot2::annotate("text", x = 0.012, y = 0.5, label = txt, hjust = 0, fontface = "bold", size = 5.6, colour = "white") +
+      ggplot2::coord_cartesian(xlim = c(0, 1), ylim = c(0, 1), expand = FALSE) + ggplot2::theme_void() +
+      ggplot2::theme(plot.margin = ggplot2::margin(2, 14, 8, 10), plot.background = ggplot2::element_rect(fill = "white", colour = NA))
+    patchwork::wrap_plots(patchwork::wrap_elements(full = plot), b, ncol = 1, heights = c(1, frac))
+  }, error = function(e) plot)
+}
+slm_msg_vacc <- function(r) tryCatch({
+  cd <- admin_vacc_cards(r$doses_df, r$metrics); d <- admin_vacc_data(r$doses_df)
+  tot <- tapply(d$m, d$floor_date, sum); pk <- names(tot)[which.max(tot)]
+  top <- d[d$floor_date == as.Date(pk), ]; top <- top[which.max(top$m), ]
+  paste0(cd[[1]]$value, " doses administered over ", dplyr::n_distinct(d$floor_date), " campaign months; the largest month is ", format(as.Date(pk), "%b %Y"), " with ",
+         format(round(max(tot), 1), nsmall = 1), " M (", short_country(tools::toTitleCase(tolower(top$Country))), " ", format(round(top$m, 1), nsmall = 1), " M).")
+}, error = function(e) NULL)
+slm_msg_cov <- function(r) tryCatch({
+  s <- admin_cm_summary(r$dist_df)
+  sprintf("%d of %d campaigns reached 95%% coverage in at least 95%% of districts; %d are below 80%% and need follow-up.", s$n_green, s$n_all, s$n_red)
+}, error = function(e) NULL)
 SLM_WEEKLY <- c("scope", "m_admin_vacc", "m_admin_cov", "m_lqas_exec", "m_lqas_stack", "m_reasons", "m_im_cards", "m_im_cv95", "m_im_opfail", "m_im_sm")
 
 # APP_TEXT_SCALE is read by tsz() from the environment of the tsz() that a chart function sees: the app's own environment when app.R is run by shiny::runApp()
@@ -88,12 +113,12 @@ slm_build <- function(key, ctx) {
     m_admin_vacc = {
       r <- slm_call(admin_vaccinated_summary, slm_admin_args(ctx), keep_null = "x_months")
       if (is.null(r$doses_df) || !nrow(r$doses_df)) stop("no administrative data for these filters")
-      slm_fig(admin_vacc_with_cards_gg(r$doses_df, r$block_display, r$period_text, r$metrics), admin_vacc_height_cards(r$doses_df))
+      slm_fig(slm_banner(admin_vacc_with_cards_gg(r$doses_df, r$block_display, r$period_text, r$metrics), slm_msg_vacc(r)), admin_vacc_height_cards(r$doses_df))
     },
     m_admin_cov = {
       r <- slm_call(admin_coverage_summary, slm_admin_args(ctx), keep_null = "x_months")
       if (is.null(r$dist_df) || !nrow(r$dist_df)) stop("no administrative data for these filters")
-      slm_fig(admin_cm_with_cards_gg(r$dist_df, r$block_display, r$period_text, r$metrics), admin_country_month_height_cards(r$dist_df))
+      slm_fig(slm_banner(admin_cm_with_cards_gg(r$dist_df, r$block_display, r$period_text, r$metrics), slm_msg_cov(r)), admin_country_month_height_cards(r$dist_df))
     },
     m_lqas_exec = {
       single_year <- if (length(ctx$years) == 1) ctx$years else NULL
@@ -119,7 +144,7 @@ slm_build <- function(key, ctx) {
       g <- reason_heat_gg(filt, c("traditional", "nc", "absence"), "country", attr(filt, "period_label"))
       slm_fig(g$plot, g$height)
     },
-    m_im_cards  = { df <- ctx$im_df; if (is.null(df)) stop("no Independent Monitoring records for these filters"); slm_fig(imw_cards_fig(df, slm_period_txt(ctx)), 3.8) },
+    m_im_cards  = { df <- ctx$im_df; if (is.null(df)) stop("no Independent Monitoring records for these filters"); slm_fig(imw_cards_fig(df, slm_period_txt(ctx)), 4.6) },
     m_im_cv95   = { df <- ctx$im_df; if (is.null(df)) stop("no Independent Monitoring records for these filters"); r <- imw_cv95_fig(df, slm_period_txt(ctx)); slm_fig(r$plot, r$height) },
     m_im_opfail = { df <- ctx$im_df; if (is.null(df)) stop("no Independent Monitoring records for these filters"); slm_fig(imw_opfail_fig(df, slm_period_txt(ctx)), 6) },
     m_im_sm     = { df <- ctx$im_df; if (is.null(df)) stop("no Independent Monitoring records for these filters"); slm_fig(imw_sm_fig(df, slm_period_txt(ctx)), 6.4) },
@@ -131,7 +156,7 @@ slm_build <- function(key, ctx) {
   if (!is.null(ctx$canvas)) cw <- unname(if (!is.na(ctx$canvas[key])) ctx$canvas[key] else ctx$canvas["default"])
   if (!is.na(cw) && !is.null(ctx$hmax)) {
     hcap <- ctx$hmax * cw / 13
-    fig$h <- if (fig$h >= 5) hcap else min(fig$h, hcap)
+    fig$h <- if (fig$h >= 5 || key %in% SLM_FILL_KEYS) hcap else min(fig$h, hcap)
     fig$w <- cw
   } else fig$h <- min(fig$h, if (is.null(ctx$hmax)) 6.4 else ctx$hmax)
   fig$png <- slm_png(fig, dpi = if (is.null(ctx$dpi)) 150 else ctx$dpi)

@@ -22,10 +22,10 @@ imw_head <- function(title, sub) {
     ggplot2::annotate("text", x = 0, y = 0.22, label = sub, hjust = 0, size = if (isTRUE(get0("SLM_COMPACT", ifnotfound = FALSE))) 2.5 else 3.2, colour = IMW$muted) +
     ggplot2::coord_cartesian(xlim = c(0, 1), ylim = c(0, 1), expand = FALSE) + ggplot2::theme_void() + ggplot2::theme(plot.margin = ggplot2::margin(6, 10, 2, 10))
 }
-imw_banner <- function(txt, col = IMW$navy) {
+imw_banner <- function(txt, col = IMW$navy, size = 3.6) {
   ggplot2::ggplot() +
     ggplot2::annotate("rect", xmin = 0, xmax = 1, ymin = 0, ymax = 1, fill = col, colour = NA) +
-    ggplot2::annotate("text", x = 0.012, y = 0.5, label = txt, hjust = 0, fontface = "bold", size = 3.6, colour = "white") +
+    ggplot2::annotate("text", x = 0.012, y = 0.5, label = txt, hjust = 0, fontface = "bold", size = size, colour = "white") +
     ggplot2::coord_cartesian(xlim = c(0, 1), ylim = c(0, 1), expand = FALSE) + ggplot2::theme_void() + ggplot2::theme(plot.margin = ggplot2::margin(2, 10, 6, 10))
 }
 imw_row <- function(...) cowplot::plot_grid(plotlist = list(...), nrow = 1)
@@ -50,8 +50,12 @@ imw_cards_fig <- function(df, period_txt) {
   small <- imw_row(imw_card(imw_num(n_round), "Campaign rounds", "", IMW$navy, 6.5, 5.5), imw_card(imw_num(length(unique(df$country))), "Countries", "", IMW$navy, 6.5, 5.5),
                    imw_card(imw_num(nrow(unique(df[, intersect(c("country", "province"), names(df)), drop = FALSE]))), "Provinces", "", IMW$navy, 6.5, 5.5),
                    imw_card(imw_num(nrow(unique(df[, intersect(c("country", "province", "district"), names(df)), drop = FALSE]))), "Districts", "", IMW$navy, 6.5, 5.5))
-  cowplot::plot_grid(imw_head("AFRO Regional Independent Monitoring Intelligence", paste0(period_txt, "  |  ", imw_period(df), "  |  generated ", format(Sys.Date(), "%d %b %Y"))),
+  # takeaway under the cards (numbers of the cards above)
+  msg <- tryCatch(sprintf("%.1f%% of the children checked were missed; caregiver awareness is %s (target 80%%).", 100 * max(tp - tf, 0) / max(tp, 1), if (is.na(aw)) "not available" else sprintf("%.1f%%", 100 * aw)), error = function(e) NULL)
+  if (is.null(msg)) cowplot::plot_grid(imw_head("AFRO Regional Independent Monitoring Intelligence", paste0(period_txt, "  |  ", imw_period(df), "  |  generated ", format(Sys.Date(), "%d %b %Y"))),
                      top, small, ncol = 1, rel_heights = c(0.8, 1.5, 1.5)) -> g
+  else cowplot::plot_grid(imw_head("AFRO Regional Independent Monitoring Intelligence", paste0(period_txt, "  |  ", imw_period(df), "  |  generated ", format(Sys.Date(), "%d %b %Y"))),
+                     top, small, imw_banner(msg, col = "#14454F", size = 4.4), ncol = 1, rel_heights = c(0.8, 1.5, 1.5, 0.55)) -> g
   g
 }
 
@@ -102,7 +106,8 @@ imw_opfail_fig <- function(df, period_txt) {
   # drawn like the "Operational Failure Profile" chart of the IM Overview tab: plain title, dark blue bars (#003F6B), labels next to the axis line, "10k" ticks, very light grid
   mx <- max(tbl$total, na.rm = TRUE)
   kfmt <- function(x) if (mx >= 10000) ifelse(x == 0, "0", paste0(format(x / 1000, trim = TRUE, scientific = FALSE), "k")) else imw_num(x)
-  ggplot2::ggplot(tbl, ggplot2::aes(total, type)) +
+  msg <- tryCatch({ tp <- tbl[which.max(tbl$total), ]; sprintf("%s is the main operational cause: %s of %s missed children (%d%%).", as.character(tp$type[1]), imw_num(tp$total[1]), imw_num(sum(tbl$total)), round(100 * tp$total[1] / sum(tbl$total))) }, error = function(e) NULL)
+  g <- ggplot2::ggplot(tbl, ggplot2::aes(total, type)) +
     ggplot2::geom_col(fill = "#003F6B", width = 0.72) +
     ggplot2::geom_text(ggplot2::aes(label = imw_num(total)), hjust = -0.12, size = 5.2, colour = IMW$ink) +
     ggplot2::scale_x_continuous(breaks = scales::breaks_pretty(8), labels = kfmt, limits = c(0, mx * 1.25), expand = ggplot2::expansion(mult = c(0, 0))) +
@@ -115,6 +120,8 @@ imw_opfail_fig <- function(df, period_txt) {
                    axis.text.y = ggplot2::element_text(colour = IMW$ink, size = 14, hjust = 1, margin = ggplot2::margin(r = 8)),
                    axis.text.x = ggplot2::element_text(colour = IMW$ink, size = 14), axis.title.x = ggplot2::element_text(colour = IMW$ink, size = 17, margin = ggplot2::margin(t = 16)),
                    plot.margin = ggplot2::margin(14, 24, 14, 18), plot.background = ggplot2::element_rect(fill = "white", colour = NA))
+  if (is.null(msg) || !requireNamespace("patchwork", quietly = TRUE)) return(g)
+  tryCatch(patchwork::wrap_plots(patchwork::wrap_elements(full = g), imw_banner(msg, col = "#14454F", size = 5.4), ncol = 1, heights = c(1, 0.085)), error = function(e) g)
 }
 
 # slide 9: social mobilisation (caregiver awareness) against coverage, by district.
