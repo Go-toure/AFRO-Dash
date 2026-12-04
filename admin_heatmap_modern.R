@@ -100,9 +100,9 @@ admin_country_month_height <- function(dist_df) {
 # slide mode (slides_modern.R): no figure title or legend row, a compact card strip, the chart takes the rest of the slide
 admin_slide_mode <- function() isTRUE(get0("SLM_COMPACT", ifnotfound = FALSE))
 # A SMALL selection (a block of 5 countries: 3 boxes high) leaves room, so on a slide the text inside the boxes, the month labels and the caption are bigger (60% for 4 countries or fewer, 30% for 5 or 6)
-# and the card strip is taller; a large selection (all of AFRO) keeps exactly the sizes and proportions it had. The cards keep their size.
+# (20% for 7 to 9) and the card strip is taller for 6 or fewer; a large selection (10 or more stacked: all of AFRO) keeps exactly the sizes it had. The cards keep their size.
 # the text INSIDE the boxes grows less when many countries are stacked in a month (a block of 5 countries: 3 boxes high; all of AFRO: 10 or more), so two lines of text always fit in a box
-admin_box_up <- function(nmax) if (!admin_slide_mode()) 1 else if (nmax <= 4) 1.6 else if (nmax <= 6) 1.3 else 1      # 7 or more countries stacked (all of AFRO): the original sizes, unchanged
+admin_box_up <- function(nmax) if (!admin_slide_mode()) 1 else if (nmax <= 4) 1.6 else if (nmax <= 6) 1.3 else if (nmax <= 9) 1.2 else 1      # 10 or more countries stacked (all of AFRO): the original sizes, unchanged
 admin_card_slide_mm <- function() get0("SLM_CARD_MM", ifnotfound = c(label = 4.51, value = 11.27, sub = 4.35))
 admin_country_month_height_cards <- function(dist_df) admin_country_month_height(dist_df) + (if (admin_slide_mode()) 1.6 else 1.7)
 
@@ -176,7 +176,7 @@ admin_cm_with_cards_gg <- function(dist_df, block_display = "All Countries", per
   C <- ADMIN_HM_COL
   cards <- admin_cm_cards(dist_df, metrics)
   k <- length(cards)
-  card_y <- if (admin_slide_mode() && max(table(admin_coverage_country_month_data(dist_df)$floor_date)) <= 6) c(0.51, 0.85, 0.31) else c(0.55, 0.80, 0.36)   # value, label, detail (small selection: a taller strip, more air)
+  card_y <- if (admin_slide_mode()) c(0.51, 0.85, 0.31) else c(0.55, 0.80, 0.36)   # value, label, detail: on a slide the label sits higher and the detail lower, so that the three lines never touch
   cd <- do.call(rbind, lapply(seq_along(cards), function(i)
     data.frame(i = i, value = cards[[i]]$value, label = cards[[i]]$label, sub = stringr::str_wrap(cards[[i]]$sub, if (isTRUE(get0("SLM_COMPACT", ifnotfound = FALSE))) round(165 / k) else round(125 / k)),
                col = cards[[i]]$col, stringsAsFactors = FALSE)))
@@ -355,7 +355,7 @@ admin_vacc_height_cards <- function(doses_df) admin_vacc_height(doses_df) + (if 
 admin_vacc_with_cards_gg <- function(doses_df, block_display = "All Countries", period_text = "", metrics = NULL) {
   C <- ADMIN_HM_COL
   cards <- admin_vacc_cards(doses_df, metrics); k <- length(cards)
-  card_y <- if (admin_slide_mode() && max(table(admin_vacc_data(doses_df)$floor_date)) <= 6) c(0.51, 0.85, 0.31) else c(0.55, 0.80, 0.36)   # value, label, detail (small selection: a taller strip, more air)
+  card_y <- if (admin_slide_mode()) c(0.51, 0.85, 0.31) else c(0.55, 0.80, 0.36)   # value, label, detail: on a slide the label sits higher and the detail lower, so that the three lines never touch
   cd <- do.call(rbind, lapply(seq_along(cards), function(i)
     data.frame(i = i, value = cards[[i]]$value, label = cards[[i]]$label, sub = stringr::str_wrap(cards[[i]]$sub, if (isTRUE(get0("SLM_COMPACT", ifnotfound = FALSE))) round(165 / k) else round(125 / k)),
                col = cards[[i]]$col, stringsAsFactors = FALSE)))

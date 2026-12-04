@@ -15,7 +15,7 @@ WKD_BOX      <- list(left = 0.10, top = 0.58, width = 13.13, height = 6.30)
 # Text size on the slide. The text of a figure has a fixed size in points, so drawing the figure on a WIDER canvas and fitting that canvas to the slide makes the text
 # smaller relative to the figure (18 in instead of 13 = 72% of the size). Every slide, the Independent Monitoring ones included, is on the same canvas, so the text has the same scale on all ten.
 # Raise a number to make that slide's text smaller, lower it to make it bigger. WKD_DPI keeps the picture sharp: 200 dpi on a canvas of 18 in is about 275 dpi on the slide.
-WKD_CANVAS   <- c(default = 18, scope = 15, m_im_cards = 15)      # one width for all slides; a slide listed here gets its own: the scope maps are on 15 in, so they are 20% bigger on the slide (text kept at about the same size by WKD_SCOPE_TEXT)
+WKD_CANVAS   <- c(default = 18, scope = 15, m_im_cards = 13)      # one width for all slides; a slide listed here gets its own: the scope maps are on 15 in, so they are 20% bigger on the slide (text kept at about the same size by WKD_SCOPE_TEXT)
 WKD_SCOPE_TEXT <- 0.8                            # text scale of the scope slide (1 = the dashboard's original sizes): lower = smaller text next to the maps
 WKD_DPI      <- 200
 # The scope maps for the slide: the dashboard puts the legend to the right of each map, which leaves a map only as wide as half its panel. On the slide the 12 monthly maps
