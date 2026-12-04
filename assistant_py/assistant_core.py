@@ -103,11 +103,14 @@ FOOTPRINT_TOOL = {"name": "make_footprint_map", "description": "Draw a FOOTPRINT
                       "required": ["country"]}}
 TOOLS.append(FOOTPRINT_TOOL)
 SP_FLAGS = ("--sharepoint-push", "--upload-only", "--force-upload")
+CONFIRM_JOBS = {"refresh_dash_inputs", "push_dash_inputs"}          # download from SharePoint and push to GitHub: asked first, every time
+FRESH_JOBS = {"weekly_deck", "dash_analysis", "sia_review"}         # built on the dashboard inputs: their age is checked first
+FRESH_HOURS = float(os.environ.get("SIA_FRESH_HOURS", "24"))        # inputs older than this make the agent ask before building
 JOB_TOOLS = [
-    {"name": "run_job", "description": "Run a pipeline job of the owner's computer through the job runner and return its result: the weekly technical slides (weekly_deck: a PowerPoint the user can download), refresh of the scope, LQAS, IM, Form A, preparedness, team supervision, vaccine accountability, social mobilization, AFP data, admin checks, backups, maps. The jobs download and rebuild LOCAL files and never publish to SharePoint by default. Pass `flags` only from the job's allowed flags (for example --months=12, --countries=NIGERIA,CHAD for weekly_deck). A SharePoint upload (--sharepoint-push, --upload-only, --force-upload) needs `user_confirmed_sharepoint=true`, which you may set ONLY when the user's own latest message explicitly asked for that upload. Long jobs take minutes: the call waits up to `wait_seconds` (default 300); if the job is still running it returns its id and you tell the user, who can ask for the status later.",
+    {"name": "run_job", "description": "Run a pipeline job of the owner's computer through the job runner and return its result: the weekly technical slides (weekly_deck: a PowerPoint the user can download), refresh of the scope, LQAS, IM, Form A, preparedness, team supervision, vaccine accountability, social mobilization, AFP data, admin checks, backups, maps. The jobs download and rebuild LOCAL files and never publish to SharePoint by default. Pass `flags` only from the job's allowed flags (for example --months=12, --countries=NIGERIA,CHAD for weekly_deck). A SharePoint upload (--sharepoint-push, --upload-only, --force-upload) needs `user_confirmed_sharepoint=true`, which you may set ONLY when the user's own latest message explicitly asked for that upload. refresh_dash_inputs and push_dash_inputs download from SharePoint and PUSH to GitHub: the first call returns needs_confirmation; ask the user to confirm in plain words, then call again with user_confirmed_refresh=true only after their own yes. weekly_deck, dash_analysis and sia_review work on the dashboard inputs: when those are older than the limit the first call returns needs_decision with their age; ask the user whether to refresh first (refresh_dash_inputs) or build with the current data, and for the second answer call again with data_freshness_ack=true. Long jobs take minutes: the call waits up to `wait_seconds` (default 300); if the job is still running it returns its id and you tell the user, who can ask for the status later.",
      "input_schema": {"type": "object", "properties": {
          "job": {"type": "string"}, "flags": {"type": "array", "items": {"type": "string"}},
-         "wait_seconds": {"type": "integer"}, "user_confirmed_sharepoint": {"type": "boolean"}}, "required": ["job"]}},
+         "wait_seconds": {"type": "integer"}, "user_confirmed_sharepoint": {"type": "boolean"}, "user_confirmed_refresh": {"type": "boolean"}, "data_freshness_ack": {"type": "boolean"}}, "required": ["job"]}},
     {"name": "job_status", "description": "Status and result of a job started with run_job (its id), or the last job when no id is given.",
      "input_schema": {"type": "object", "properties": {"id": {"type": "string"}}}}]
 FIGURE = re.compile(r"\d{1,3}(,\d{3})+|\d+\.\d+|\b\d{3,}\b|\d\s?%")
@@ -136,7 +139,7 @@ def load_key():
 def system_prompt(here=HERE, engine=None):
     rules = open(os.path.join(here, "catalog", "ASK_RULES.md"), encoding="utf-8").read()
     listing = "\n".join("- %s (%s; group by: %s): %s" % (d["dataset"], d["entity"], ", ".join(d["dimensions"]), ", ".join(d["metrics"])) for d in engine.datasets()) if engine else ""
-    return ("You answer questions of the WHO AFRO SIA data team about polio SIA data (LQAS, administrative coverage, Form A, preparedness, vaccine accountability, social mobilization, "
+    return ("Your name is Mwanza assist: introduce yourself by that name when greeted or asked who you are. You answer questions of the WHO AFRO SIA data team about polio SIA data (LQAS, administrative coverage, Form A, preparedness, vaccine accountability, social mobilization, "
             "team supervision, independent monitoring, and the raw forms). Every figure you state MUST come from a tool result of this conversation: call query_data (use list_datasets / describe_data "
             "when unsure). State the figure with its unit, period (from the result) and dataset, and restate EVERY warning of the result in your answer, one by one, none left out. If no metric answers the question, say that you cannot answer it "
             "from the catalogue; never estimate, never compute from memory. If the question rests on a wrong premise (for example 'districts' for LQAS lots, or adding the two vaccines of a co-administered campaign), say so plainly and say what the figure really is. For a co-administered campaign the figure is ONE combined row, the larger of the two vaccine totals: never add them, and if the question asks to add them, say that they should not be added. "
@@ -452,6 +455,15 @@ class Assistant:
             return {"error": "unknown job; jobs: " + ", ".join(sorted(self.jobs.JOBS) + sorted(self.jobs.CHAINS))}
         if any(f.split("=")[0] in SP_FLAGS or f.startswith("--sharepoint") for f in flags) and not a.get("user_confirmed_sharepoint"):
             return {"error": "a SharePoint upload needs the user's explicit yes in their own message; ask them, then call again with user_confirmed_sharepoint=true"}
+        if job in CONFIRM_JOBS and not a.get("user_confirmed_refresh"):
+            return {"state": "needs_confirmation", "job": job, "message": "Not started. Ask the user to confirm, in one short question: this will " + (
+                "download the lookup, GPEI scopes, Admin, LQAS and IM files from SharePoint, rebuild scope_.csv, the .rds inputs and the shapefiles, update the assistant copies, then commit and push ONLY the refreshed AFRO-Dash input files to GitHub (nothing is uploaded to SharePoint); it takes several minutes." if job == "refresh_dash_inputs" else
+                "commit and push ONLY the refreshed AFRO-Dash input files (input rds, the LQAS snapshot csv, assistant_py data rds) to GitHub.") +
+                " After the user's own yes, call run_job again with user_confirmed_refresh=true."}
+        if job in FRESH_JOBS and not a.get("data_freshness_ack"):
+            old_in = self._stale_inputs()
+            if old_in:
+                return {"state": "needs_decision", "job": job, "message": "Not started: the dashboard inputs this job reads are older than %g hours (%s). Tell the user and ask ONE question: refresh them first with refresh_dash_inputs (downloads Admin, LQAS, IM from SharePoint, rebuilds, pushes the input files to GitHub; several minutes) so the result uses the most recent data, or build now with the current data. If they choose refresh, run refresh_dash_inputs (after their yes), then this job. If they choose the current data, call run_job again with data_freshness_ack=true." % (FRESH_HOURS, "; ".join(old_in))}
         base = self._jobs_base()
         (base / "queue").mkdir(parents=True, exist_ok=True)
         t0 = time.time()
@@ -482,6 +494,21 @@ class Assistant:
             if r["state"] == "queued" and time.time() - t0 > 25 and not self.jobs.runner_alive():
                 return {"id": jid, "state": "queued", "message": "the job runner stopped answering: the job stays queued. Ask the owner to run: python tools/job_runner.py (it starts the job at once)"}
         return {"id": jid, "state": "running", "message": "still running after %d s: tell the user it is running and to ask for the status later" % wait}
+
+    def _stale_inputs(self):
+        """Dashboard inputs older than FRESH_HOURS, as 'name 2.3 days'. Only the files a refresh replaces (admin, LQAS, scope); IM follows its own workflow."""
+        import time
+        out = []
+        inp = self.jobs.ROOT / "AFRO-Dash" / "input"
+        for name in ("AFRO_admin_data.rds", "AFRO_LQAS_data_c.rds", "Scope.rds"):
+            f = inp / name
+            try:
+                h = (time.time() - f.stat().st_mtime) / 3600
+            except OSError:
+                out.append("%s missing" % name); continue
+            if h > FRESH_HOURS:
+                out.append("%s %.1f days old" % (name, h / 24) if h >= 48 else "%s %.0f hours old" % (name, h))
+        return out
 
     def _job_status(self, a):
         if not self.jobs:

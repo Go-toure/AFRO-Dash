@@ -62,7 +62,7 @@ aia_ui <- function(id) {
   has_catalog <- exists("catalog_query", mode = "function")
   has_chat <- exists("sia_ai_ui", mode = "function")
   shiny::fluidPage(
-    shiny::tags$h3("AI Assistant"),
+    shiny::tags$h3("Mwanza assist"),
     shiny::p(style = "color:#6c757d;", "Official figures from the LQAS and administrative data, with the definition, period and warnings that go with each figure. ",
              "Version ", AIA_VERSION, "."),
     shiny::tabsetPanel(

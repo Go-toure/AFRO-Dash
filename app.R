@@ -4481,7 +4481,7 @@ ui_for_block <- function() dashboardPage(
       menuItem("IM Settlement Maps", tabName = "settlement_maps", icon = icon("map")),
       menuItem("Admin Data Overview", tabName = "admin_overview", icon = icon("database")),
       menuItem("Generate Slides", tabName = "generate_slides", icon = icon("file-powerpoint")),
-      if (AIA_AVAILABLE) menuItem("AI Assistant", tabName = "ai_assistant", icon = icon("robot")),
+      if (AIA_AVAILABLE) menuItem("Mwanza assist", tabName = "ai_assistant", icon = icon("robot")),
       menuItem("Quick Start Guide", tabName = "guide", icon = icon("info-circle")),
       
       # Performance indicators - UPDATED
@@ -7646,7 +7646,7 @@ ui_for_block <- function() dashboardPage(
       tabName = "ai_assistant",
       conditionalPanel(
         condition = "input.tabs == 'ai_assistant'",
-        if (AIA_AVAILABLE) aia_ui("aia") else fluidPage(p("The AI Assistant is not available on this server."))
+        if (AIA_AVAILABLE) aia_ui("aia") else fluidPage(p("Mwanza assist is not available on this server."))
       )
     ),
 

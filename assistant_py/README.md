@@ -1,4 +1,4 @@
-# SIA data assistant (Python)
+# Mwanza assist (Python)
 
 A chat page where a language model answers questions on the SIA data **only through the catalogue engine**: it chooses a dataset, a metric, a grouping and filters; the engine runs a fixed metric and returns the figure with its unit, period, rows used and warnings. The model sees no records and writes no code. Rules: `catalog/ASK_RULES.md`.
 

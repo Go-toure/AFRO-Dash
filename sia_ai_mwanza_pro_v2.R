@@ -647,7 +647,7 @@ SmartAgent <- R6Class(
         )
         
         system_prompt <- paste0(
-          "You are MWANZA Pro, an assistant for the WHO AFRO SIA Dashboard.\n",
+          "You are Mwanza assist, an assistant for the WHO AFRO SIA Dashboard.\n",
           "You MUST use tools to get real numbers. Never invent any data.\n\n",
           "IMPORTANT TOOL RULE:\n",
           "If you decide to use a tool, respond with ONLY a JSON object and nothing else.\n",
@@ -958,7 +958,7 @@ sia_ai_ui <- function(id) {
       div(
         style = "margin-top: 10px; font-size: 12px; color: #6c757d; display: flex; justify-content: space-between;",
         span(textOutput(ns("status"), inline = TRUE)),
-        span(icon("robot"), "MWANZA Pro • WHO AFRO SIA Assistant")
+        span(icon("robot"), "Mwanza assist • WHO AFRO SIA")
       )
     )
   )
@@ -1033,7 +1033,7 @@ sia_ai_server <- function(
     observeEvent(TRUE, {
       status <- if (!is.null(llm_client)) "AI mode active" else "offline mode (no API key)"
       welcome <- paste0(
-        "👋 Hello! I'm MWANZA Pro (", status, ").\n\n",
+        "👋 Hello! I'm Mwanza assist (", status, ").\n\n",
         "✅ Public dashboard safe mode: I provide aggregated indicators only (no individual line-lists).\n\n",
         "Try:\n",
         "• Compare missed children between LCB and ESA (last 6 months)\n",

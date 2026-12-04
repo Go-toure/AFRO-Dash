@@ -27,12 +27,12 @@ shiny-chat-message pre, .message-content pre { max-width: 100%; overflow-x: auto
 """
 
 app_ui = ui.page_fillable(
-    ui.h4("SIA data assistant (internal)"),
+    ui.h4("Mwanza assist"),
     ui.p("Ask about LQAS, administrative coverage, Form A, preparedness, vaccine accountability, social mobilization, team supervision, independent monitoring or the raw forms. "
          "Every figure comes from the catalogue engine and is shown with its unit, period and warnings.", class_="text-muted"),
     ui.tags.style(CSS),
     ui.chat_ui("chat"),
-    title="SIA data assistant",
+    title="Mwanza assist",
 )
 
 
@@ -45,7 +45,7 @@ def trim(hist, keep=20):
 
 
 def server(input, output, session):
-    hello = "Hello. Which figure do you need? For example: *What share of LQAS lots passed in 2026, by block?*"
+    hello = "Hello, I'm Mwanza assist. Which figure do you need? For example: *What share of LQAS lots passed in 2026, by block?*"
     try:  # shinychat 0.7 and later: a greeting; the conversation is kept by this page, not by the chat component
         chat = ui.Chat(id="chat", greeting=hello, history=False)
     except TypeError:  # older shiny: startup messages
