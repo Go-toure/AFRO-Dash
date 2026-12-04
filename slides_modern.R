@@ -24,11 +24,11 @@ SLM_CARD_MM <- c(label = 4.51, value = 11.27, sub = 4.35)
 SLM_FILL_KEYS <- c("m_admin_vacc", "m_admin_cov")
 # a takeaway banner (dark teal strip, white text) under a figure, like the ones of the LQAS and social mobilisation slides; the text is built from numbers the figure already shows.
 # Any problem leaves the figure as it was.
-slm_banner <- function(plot, txt, frac = 0.085) {
+slm_banner <- function(plot, txt, frac = 0.085, size = 5.6) {
   if (is.null(plot) || is.null(txt) || length(txt) != 1 || is.na(txt) || !nzchar(txt) || !requireNamespace("patchwork", quietly = TRUE)) return(plot)
   tryCatch({
     b <- ggplot2::ggplot() + ggplot2::annotate("rect", xmin = 0, xmax = 1, ymin = 0, ymax = 1, fill = "#14454F", colour = NA) +
-      ggplot2::annotate("text", x = 0.012, y = 0.5, label = txt, hjust = 0, fontface = "bold", size = 5.6, colour = "white") +
+      ggplot2::annotate("text", x = 0.012, y = 0.5, label = txt, hjust = 0, fontface = "bold", size = size, colour = "white") +
       ggplot2::coord_cartesian(xlim = c(0, 1), ylim = c(0, 1), expand = FALSE) + ggplot2::theme_void() +
       ggplot2::theme(plot.margin = ggplot2::margin(2, 14, 8, 10), plot.background = ggplot2::element_rect(fill = "white", colour = NA))
     patchwork::wrap_plots(patchwork::wrap_elements(full = plot), b, ncol = 1, heights = c(1, frac))
@@ -100,13 +100,25 @@ slm_im_df <- function(ctx) {
 slm_admin_args <- function(ctx) list(admin_data = ctx$admin_data, afro_blocks = ctx$afro_blocks, x_months = ctx$months, year_selection = ctx$years,
                                      block_selection = if (is.null(ctx$block)) "All" else ctx$block, country_selection = ctx$countries)
 
+# the reporting window of the deck: the first and the last month to show (a month with no campaign inside it is shown as empty, not skipped). "Last N months" = the N months ending
+# this month; "Year(s)" = January of the first year to December of the last (not past this month); NULL (all available data) = the range of the data, as before.
+slm_window <- function(ctx) {
+  today <- as.Date(format(Sys.Date(), "%Y-%m-01"))
+  if (!is.null(ctx$months) && is.numeric(ctx$months) && ctx$months >= 1) return(c(rev(seq(today, by = "-1 month", length.out = ctx$months))[1], today))
+  if (!is.null(ctx$years) && length(ctx$years)) return(c(as.Date(sprintf("%d-01-01", min(ctx$years))), min(as.Date(sprintf("%d-12-01", max(ctx$years))), today)))
+  NULL
+}
+
 # the figure is drawn to its PNG inside this function, while slide mode is on (ggplot evaluates part of its aesthetics only when it is printed)
 slm_build <- function(key, ctx) {
   # slide mode: compact cards, no repeated figure titles, the dashboard's original text size (the slide title says what the figure is)
   senv <- slm_scale_env()
   old_c <- get0("SLM_COMPACT", ifnotfound = NULL); old_t <- get0("APP_TEXT_SCALE", envir = senv, inherits = FALSE, ifnotfound = NULL)
+  old_w <- get0("SLM_WINDOW", ifnotfound = NULL)
   assign("SLM_COMPACT", TRUE, envir = globalenv()); assign("APP_TEXT_SCALE", 1, envir = senv)
+  w <- slm_window(ctx); if (is.null(w)) { if (exists("SLM_WINDOW", envir = globalenv())) rm("SLM_WINDOW", envir = globalenv()) } else assign("SLM_WINDOW", w, envir = globalenv())
   restore <- function() { if (is.null(old_c)) { if (exists("SLM_COMPACT", envir = globalenv())) rm("SLM_COMPACT", envir = globalenv()) } else assign("SLM_COMPACT", old_c, envir = globalenv())
+                          if (is.null(old_w)) { if (exists("SLM_WINDOW", envir = globalenv())) rm("SLM_WINDOW", envir = globalenv()) } else assign("SLM_WINDOW", old_w, envir = globalenv())
                           if (!is.null(old_t)) assign("APP_TEXT_SCALE", old_t, envir = senv) }
   on.exit(restore(), add = TRUE)
   fig <- switch(key,
@@ -145,7 +157,7 @@ slm_build <- function(key, ctx) {
       slm_fig(g$plot, g$height)
     },
     m_im_cards  = { df <- ctx$im_df; if (is.null(df)) stop("no Independent Monitoring records for these filters"); slm_fig(imw_cards_fig(df, slm_period_txt(ctx)), 5.6) },
-    m_im_cv95   = { df <- ctx$im_df; if (is.null(df)) stop("no Independent Monitoring records for these filters"); r <- imw_cv95_fig(df, slm_period_txt(ctx)); slm_fig(r$plot, r$height) },
+    m_im_cv95   = { df <- ctx$im_df; if (is.null(df)) stop("no Independent Monitoring records for these filters"); r <- imw_cv95_fig(df, slm_period_txt(ctx)); slm_fig(slm_banner(r$plot, r$msg), r$height) },
     m_im_opfail = { df <- ctx$im_df; if (is.null(df)) stop("no Independent Monitoring records for these filters"); slm_fig(imw_opfail_fig(df, slm_period_txt(ctx)), 6) },
     m_im_sm     = { df <- ctx$im_df; if (is.null(df)) stop("no Independent Monitoring records for these filters"); slm_fig(imw_sm_fig(df, slm_period_txt(ctx)), 6.4) },
     stop("unknown analysis: ", key))

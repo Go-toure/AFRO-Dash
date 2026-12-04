@@ -81,7 +81,8 @@ imw_cv95_fig <- function(df, period_txt) {
   hh <- max(4, 0.52 * max(table(im_cv95_stack_data(tbl)$mlab)) + 2.2)
   main <- im_cv95_stack_gg(tbl)
   list(plot = cowplot::plot_grid(imw_head("Campaign coverage by country and month", paste0(period_txt, "  |  share of each country's monitored districts at 95% coverage or more  |  green = 95% or more, amber = 80 to 94%, red = below 80%")), cards, main, ncol = 1, rel_heights = if (isTRUE(get0("SLM_COMPACT", ifnotfound = FALSE))) c(0.85, 1.8, hh) else c(0.8, 1.8, hh)),
-       height = hh + (if (isTRUE(get0("SLM_COMPACT", ifnotfound = FALSE))) 2.65 else 2.6))
+       height = hh + (if (isTRUE(get0("SLM_COMPACT", ifnotfound = FALSE))) 2.65 else 2.6),
+       msg = if (n > 0) sprintf("%d of %d campaigns reached 95%% coverage in at least 95%% of the monitored districts; %d %s below 80%% and need%s follow-up.", n95, n, nlow, if (nlow == 1) "is" else "are", if (nlow == 1) "s" else "") else NULL)
 }
 
 # slide 8: operational failure profile

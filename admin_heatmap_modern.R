@@ -21,6 +21,21 @@ ADMIN_HM_COL <- list(
   blue = "#2F7F9E", teal = "#2A9D8F", purple = "#7A5C99"
 )
 
+# The months on the x axis of the two box charts. In dashboard mode: from the first to the last month with data. In slide mode (SLM_WINDOW, set by slm_build) the whole reporting
+# window is shown, so a month with no campaign stays on the axis as an empty column labelled "No campaign" instead of being skipped (data outside the window is never hidden).
+admin_month_axis <- function(floors) {
+  lo <- min(floors); hi <- max(floors)
+  w <- if (isTRUE(get0("SLM_COMPACT", ifnotfound = FALSE))) get0("SLM_WINDOW", ifnotfound = NULL) else NULL
+  if (length(w) == 2 && !anyNA(w)) { lo <- min(lo, w[1]); hi <- max(hi, w[2]) }
+  seq(lo, hi, by = "month")
+}
+admin_empty_months_layer <- function(d, size = 2.6) {
+  miss <- setdiff(levels(d$mlab), as.character(d$mlab))
+  if (!isTRUE(get0("SLM_COMPACT", ifnotfound = FALSE)) || !length(miss)) return(NULL)
+  ggplot2::geom_text(data = data.frame(mlab = factor(miss, levels = levels(d$mlab)), y = 1), ggplot2::aes(mlab, y, label = "No\ncampaign"),
+                     inherit.aes = FALSE, size = tsz(size), colour = "#66737A", fontface = "italic", lineheight = 0.9)
+}
+
 admin_coverage_country_month_data <- function(dist_df) {
   dist_df |>
     dplyr::filter(!is.na(cov)) |>
@@ -50,7 +65,7 @@ admin_coverage_country_month_gg <- function(dist_df, block_display = "All Countr
                                             show_title = TRUE, show_legend = TRUE) {
   C <- ADMIN_HM_COL
   d <- admin_coverage_country_month_data(dist_df)
-  months <- seq(min(d$floor_date), max(d$floor_date), by = "month")
+  months <- admin_month_axis(d$floor_date)
   d$mlab <- factor(format(d$floor_date, "%b %Y"), levels = format(months, "%b %Y"))
   d$band <- factor(dplyr::case_when(d$share95 >= 95 ~ "95% or more", d$share95 >= 80 ~ "80 to 94%", TRUE ~ "Below 80%"),
                    levels = c("95% or more", "80 to 94%", "Below 80%"))
@@ -68,7 +83,8 @@ admin_coverage_country_month_gg <- function(dist_df, block_display = "All Countr
     ggplot2::geom_text(ggplot2::aes(label = name, colour = band == "80 to 94%"), size = tsz(2.35 * admin_box_up(max(table(d$mlab)))), lineheight = 0.88,
                        fontface = "bold", show.legend = FALSE) +
     ggplot2::geom_text(data = cnt, ggplot2::aes(mlab, nc + 0.9, label = paste0(nc, ifelse(nc == 1, " country", " countries"))),
-                       inherit.aes = FALSE, size = tsz(3 * admin_box_up(max(table(d$mlab)))), colour = C$muted) +
+                       inherit.aes = FALSE, size = tsz(3 * min(1.25, admin_box_up(max(table(d$mlab))))), colour = C$muted) +
+    admin_empty_months_layer(d, 2.6 * admin_box_up(max(table(d$mlab)))) +
     ggplot2::scale_colour_manual(values = c("TRUE" = C$text, "FALSE" = "white"), guide = "none") +
     ggplot2::scale_fill_manual(values = fills, drop = FALSE, name = NULL) +
     ggplot2::scale_x_discrete(drop = FALSE) +
@@ -304,7 +320,7 @@ admin_vacc_gg <- function(doses_df, block_display = "All Countries", period_text
                           show_title = TRUE, show_legend = TRUE) {
   C <- ADMIN_HM_COL
   d <- admin_vacc_data(doses_df)
-  months <- seq(min(d$floor_date), max(d$floor_date), by = "month")
+  months <- admin_month_axis(d$floor_date)
   d$mlab <- factor(format(d$floor_date, "%b %Y"), levels = format(months, "%b %Y"))
   d <- d |> dplyr::arrange(mlab, dplyr::desc(m), Country) |>
     dplyr::group_by(mlab) |> dplyr::mutate(k = dplyr::row_number()) |> dplyr::ungroup()
@@ -322,6 +338,7 @@ admin_vacc_gg <- function(doses_df, block_display = "All Countries", period_text
                        fontface = "bold", show.legend = FALSE) +
     ggplot2::geom_text(data = cnt, ggplot2::aes(mlab, nc + 0.9, label = paste0(format(round(tot, 1), nsmall = 1), " M")),
                        inherit.aes = FALSE, size = tsz(3.1 * admin_box_up(max(table(d$mlab)))), fontface = "bold", colour = C$navy) +
+    admin_empty_months_layer(d, 2.6 * admin_box_up(max(table(d$mlab)))) +
     ggplot2::scale_colour_manual(values = c(dark = C$text, light = "white"), guide = "none") +
     ggplot2::scale_fill_manual(values = fills, drop = FALSE, name = NULL) +
     ggplot2::scale_x_discrete(drop = FALSE) +

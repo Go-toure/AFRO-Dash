@@ -332,7 +332,7 @@ im_cv95_stack_data <- function(tbl) {
   d$mdate <- as.Date(paste0(d$period_key, "01"), format = "%Y%m%d")
   d <- d[!is.na(d$mdate) & !is.na(d$prop_cv95), , drop = FALSE]
   if (!nrow(d)) return(NULL)
-  months <- seq(min(d$mdate), max(d$mdate), by = "month")
+  months <- if (exists("admin_month_axis", mode = "function")) admin_month_axis(d$mdate) else seq(min(d$mdate), max(d$mdate), by = "month")
   d$mlab <- factor(format(d$mdate, "%b %Y"), levels = format(months, "%b %Y"))
   d$share <- round(100 * d$prop_cv95)
   d$band <- factor(ifelse(d$share >= 95, "95% or more", ifelse(d$share >= 80, "80 to 94%", "Below 80%")),
@@ -351,7 +351,7 @@ im_cv95_stack_gg <- function(tbl) {
   K <- IM_CV95_COL
   d <- im_cv95_stack_data(tbl); if (is.null(d)) return(NULL)
   cnt <- as.data.frame(table(mlab = d$mlab), stringsAsFactors = FALSE)
-  cnt$mlab <- factor(cnt$mlab, levels = levels(d$mlab)); cnt$nc <- cnt$Freq
+  cnt$mlab <- factor(cnt$mlab, levels = levels(d$mlab)); cnt$nc <- cnt$Freq; cnt <- cnt[cnt$Freq > 0, , drop = FALSE]      # no "0 countries" label over a month without a campaign
   fills <- c("95% or more" = K$green, "80 to 94%" = K$gold, "Below 80%" = K$red)
   ggplot2::ggplot(d, ggplot2::aes(mlab, k, fill = band, text = tip)) +
     ggplot2::geom_tile(width = 0.94, height = 0.92) +
@@ -359,6 +359,7 @@ im_cv95_stack_gg <- function(tbl) {
                        lineheight = 0.88, fontface = "bold", show.legend = FALSE) +
     ggplot2::geom_text(data = cnt, ggplot2::aes(mlab, nc + 0.9, label = paste0(nc, ifelse(nc == 1, " country", " countries"))),
                        inherit.aes = FALSE, size = tsz(3), colour = "#66737A") +
+    (if (exists("admin_empty_months_layer", mode = "function")) admin_empty_months_layer(d, 2.6) else NULL) +
     ggplot2::scale_colour_manual(values = c("TRUE" = K$ink, "FALSE" = "white"), guide = "none") +
     ggplot2::scale_fill_manual(values = fills, drop = FALSE, name = NULL) +
     ggplot2::scale_x_discrete(drop = FALSE) +

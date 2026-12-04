@@ -58,12 +58,50 @@ wkd_scope_legend <- function(mp, nc, nr, cw = WKD_CANVAS[["scope"]], ch = cw * W
     list(pos = cand[[best]]$pos, just = cand[[best]]$just, outside = FALSE, corner = best, overlap = ov[[best]])
   }, error = function(e) default)
 }
-wkd_scope_plot <- function(r) {
+# The month of a scope panel (its title is "Mar 2026"), or NA.
+wkd_panel_month <- function(p) {
+  t <- tryCatch(p$labels$title, error = function(e) NULL)
+  if (is.null(t) || !length(t)) return(as.Date(NA))
+  old <- Sys.getlocale("LC_TIME"); Sys.setlocale("LC_TIME", "C"); on.exit(Sys.setlocale("LC_TIME", old))
+  suppressWarnings(as.Date(paste("01", as.character(t[1])), format = "%d %b %Y"))
+}
+# The scope slide shows EVERY month of the reporting window in time order. The scope function only draws the months that have a campaign, so a month with none gets a panel of its own here:
+# the outline of the selected countries, the month as its title and "No campaign" in the middle (same shape and text size as the other panels, so the grid stays regular).
+# window = c(first month, last month); NULL = from the first to the last month with a campaign (months in between with none are still added). Panels before the window are left out.
+wkd_scope_fill_months <- function(mp, window = NULL) {
+  dts <- do.call(c, lapply(mp, wkd_panel_month))
+  if (!length(mp) || anyNA(dts)) return(mp)
+  lo <- if (length(window) == 2 && !anyNA(window)) window[1] else min(dts)
+  hi <- if (length(window) == 2 && !anyNA(window)) max(window[2], max(dts)) else max(dts)
+  keep <- dts >= lo; mp <- mp[keep]; dts <- dts[keep]
+  if (!length(mp)) return(mp)
+  allm <- seq(lo, hi, by = "month")
+  if (length(allm) == length(mp) && all(dts == allm)) return(mp)
+  lay <- Filter(function(l) inherits(l$data, "sf") && (identical(l$aes_params$colour, "black") || identical(l$aes_params$color, "black")), mp[[1]]$layers)
+  if (!length(lay)) return(mp)
+  g <- sf::st_geometry(lay[[1]]$data); bb <- sf::st_bbox(g)
+  old <- Sys.getlocale("LC_TIME"); Sys.setlocale("LC_TIME", "C"); on.exit(Sys.setlocale("LC_TIME", old), add = TRUE)
+  blank <- function(d) ggplot2::ggplot() +
+    ggplot2::geom_sf(data = lay[[1]]$data, fill = "grey95", colour = "grey60", linewidth = 0.3, inherit.aes = FALSE) +
+    ggplot2::annotate("text", x = mean(unname(bb[c("xmin", "xmax")])), y = mean(unname(bb[c("ymin", "ymax")])), label = "No campaign", colour = "#4F5F67", fontface = "italic", size = tsz(4.2)) +
+    ggplot2::coord_sf(datum = NA) + ggplot2::labs(title = format(d, "%b %Y")) + mp[[1]]$theme
+  lapply(seq_along(allm), function(i) { j <- match(allm[i], dts); if (is.na(j)) blank(allm[i]) else mp[[j]] })
+}
+# The takeaway under the scope maps: in how many months of the window there was a campaign (the other months are drawn empty).
+wkd_scope_msg <- function(r, window) tryCatch({
+  if (length(window) != 2 || anyNA(window)) return(NULL)
+  allm <- seq(window[1], window[2], by = "month")
+  dts <- do.call(c, lapply(r$month_plots, wkd_panel_month)); n <- sum(unique(dts[!is.na(dts)]) %in% allm)
+  if (n == 0) paste0("No SIA campaign in the last ", if (length(allm) == 1) "month" else paste(length(allm), "months"), " for this selection.")
+  else paste0("SIA campaigns took place in ", n, " of the last ", length(allm), if (length(allm) == 1) " month" else " months", if (n < length(allm)) paste0("; ", length(allm) - n, if (length(allm) - n == 1) " month has" else " months have", " no campaign.") else ".")
+}, error = function(e) NULL)
+wkd_scope_plot <- function(r, window = NULL, banner_frac = 0) {
   mp <- r$month_plots
+  mp <- tryCatch(wkd_scope_fill_months(mp, window), error = function(e) r$month_plots)
   if (length(mp) < 2) return(r$plot)
   tryCatch({
     n <- length(mp); nc <- if (n <= 3) n else if (n <= 8) 4L else if (n <= 10) 5L else WKD_SCOPE_COLS      # 9 or 10 months: 5 columns x 2 rows (bigger maps than 6 x 2)
-    lg <- wkd_scope_legend(mp, nc, ceiling(n / nc))
+    lg <- wkd_scope_legend(mp, nc, ceiling(n / nc), ch = WKD_CANVAS[["scope"]] * WKD_BOX$height / WKD_BOX$width * (1 - banner_frac))      # (a banner under the maps takes part of the height)
     mp <- lapply(mp, function(p) p + ggplot2::theme(legend.position = lg$pos, legend.justification = if (lg$outside) "center" else lg$just, legend.background = ggplot2::element_blank(),
                                                     legend.box.margin = ggplot2::margin(0, 0, 0, 0), plot.margin = ggplot2::margin(0, 0, 0, 0)))
     patchwork::wrap_plots(mp, ncol = nc) +
@@ -171,7 +209,9 @@ wkd_figures <- function(rl, months = WKD_MONTHS, progress = function(msg, frac) 
           chk <- tryCatch(eval(quote(tsz(10)), environment(generate_scope_plots_app)), error = function(e) NA_real_)
           notes <<- c(notes, sprintf("Scope slide text: the map text was drawn at %s%% of the dashboard's original size (target %d%%)", if (is.na(chk)) "?" else round(10 * chk), round(100 * WKD_SCOPE_TEXT)))
           cw <- wkd_canvas_w("scope")
-          sp <- wkd_scope_plot(r)
+          win <- slm_window(ctx)
+          sp <- wkd_scope_plot(r, win, banner_frac = 0.078)
+          sp <- slm_banner(sp, wkd_scope_msg(r, win), 0.085, size = 4.7)       # 4.7 on the scope canvas (15 in) = the size of the banners on the other slides (5.6 on 18 in)
           gg <- if (editable) slm_grob(sp, cw, wkd_canvas_h(cw), WKD_DPI) else NULL
           list(png = wkd_png(sp, cw, wkd_canvas_h(cw)), w = cw, h = wkd_canvas_h(cw), grob = gg$grob, points = gg$points, rasterized = gg$rasterized)       # the 12 maps (6 x 2, legends inside) drawn at the shape of the slide
         })
@@ -216,7 +256,7 @@ wkd_shrink_group <- function(sl, sc, left, top, w, h, cw, ch) {
 
 # ---- 3. the deck --------------------------------------------------------------------------------------------------------
 # One figure per slide of the template, in order. The slide keeps its title bar and its AFRO-SIA_DASHBOARD link; last week's pictures are removed first.
-wkd_assemble <- function(figs, out_file, template = WKD_TEMPLATE, box = WKD_BOX, editable = FALSE) {
+wkd_assemble <- function(figs, out_file, template = WKD_TEMPLATE, box = WKD_BOX, editable = FALSE, months = NULL) {
   notes <- character(0)
   if (editable && !wkd_vector_available()) {
     notes <- c(notes, "Editable shapes need the R packages rvg and cowplot (install.packages(\"rvg\")): this deck was built with pictures."); editable <- FALSE
@@ -227,6 +267,10 @@ wkd_assemble <- function(figs, out_file, template = WKD_TEMPLATE, box = WKD_BOX,
     fg <- if (i <= length(figs)) figs[[i]] else NULL
     sl <- pres$slide$get_slide(i)$get()
     for (nd in xml2::xml_find_all(sl, "/p:sld/p:cSld/p:spTree/p:pic | /p:sld/p:cSld/p:spTree/p:grpSp")) xml2::xml_remove(nd)
+    # the template titles say "last 12 months": say the period that was really asked for ("last 6 months", "last month")
+    if (is.numeric(months) && length(months) == 1 && !is.na(months) && months != 12 && months >= 1)
+      for (tn in xml2::xml_find_all(sl, "/p:sld/p:cSld/p:spTree/p:sp//a:t")) { tx <- xml2::xml_text(tn)
+        if (grepl("12 months", tx, fixed = TRUE)) xml2::xml_text(tn) <- sub("12 months", if (months == 1) "month" else paste(months, "months"), tx, fixed = TRUE) }
     pres <- officer::on_slide(pres, i)
     if (is.null(fg)) {
       pres <- officer::ph_with(pres, "This slide could not be built this time (see the list under the button).", location = officer::ph_location(left = 1, top = 3, width = 11, height = 1))
@@ -266,7 +310,7 @@ wkd_build <- function(out_file = tempfile(fileext = ".pptx"), months = WKD_MONTH
                                                     admin_data = get0("admin_data"), files = list(), notes = character(0))
   fg <- wkd_figures(rl, months = months, progress = function(msg, frac) progress(msg, 0.05 + 0.85 * frac), block = block, countries = countries, editable = editable)
   progress("Putting the slides in the deck", 0.92)
-  asm <- wkd_assemble(fg$figs, out_file, template = template, editable = editable)
+  asm <- wkd_assemble(fg$figs, out_file, template = template, editable = editable, months = months)
   progress("Ready", 1)
   list(file = out_file, built = sum(!vapply(fg$figs, is.null, logical(1))), total = length(fg$figs), failures = fg$failures,
        fresh = wkd_freshness(rl), notes = c(rl$notes, fg$notes, asm$notes), editable = asm$editable, built_at = Sys.time(), months = months)
