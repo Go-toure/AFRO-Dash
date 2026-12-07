@@ -198,7 +198,8 @@
     "Integ* flags are written Yes, yes, YES, No, NO, 0: compare case-insensitively. AFRO_block has a typo variant 'LBC' for 'LCB'.",
     "Pending rounds (no records 15 days after the start) are not in the file: absence of a record is not zero coverage (Pending_admin_data.xlsx lists them).",
     "Response is empty on 3.4% of records and written differently in old campaigns; the lookup is the authority for campaign name, date and round.",
-    "The dashboard has two figures: 'Doses administered' (sum of TotalNbrVaccPolio over all rounds, 380.5 million in 2026 on 2 Dec 2026) and 'Children vaccinated' (for each country the month with the most vaccinations, summed over countries, 195.8 million on 2 Dec 2026): an estimate, not distinct children, so 'received at least one dose' cannot be answered exactly. Never call the sum of rounds 'children vaccinated'."
+    "The dashboard has two figures: 'Doses administered' (sum of TotalNbrVaccPolio over all rounds, 380.5 million in 2026 on 2 Dec 2026) and 'Children vaccinated' (for each country the month with the most vaccinations, summed over countries, 195.8 million on 2 Dec 2026): an estimate, not distinct children, so 'received at least one dose' cannot be answered exactly. Never call the sum of rounds 'children vaccinated'.",
+    "The data stop at the latest SIA_date (23 Oct 2026 in the 2 Dec snapshot): if a question names a later end date, say so and offer wording or a refresh. Outbreak countries (at least one virus reported in the period) come from the dataset polio_viruses (metric outbreak_country_list); pass that list as the country filter here."
    ],
    "dashboard_tools": [
     "get_admin_summary",
@@ -760,6 +761,62 @@
    ],
    "pages": [
     "workflows/04_im.md"
+   ]
+  },
+  {
+   "id": "polio_viruses",
+   "title": "Polio virus detections (WHO AFRO line list, summary by country, onset date, source and virus)",
+   "repo": "refresh_dash_inputs",
+   "file": "AFRO-Dash/input/AFRO_polio_viruses.csv",
+   "format": "csv, written by refresh_dash_inputs/scripts/prepare_the_AFRO_SIA_Dashboard_input.py (step: polio line list) from the WHO AFRO line list (AllPolioviruses workbook on SharePoint)",
+   "grain": "one row = one country, epi block, onset date, source (AFP, ENV, CONTACT, COMMUNITY), virus (cVDPV1, cVDPV2, cVDPV3, VDPV1, VDPV2, VDPV3, WPV1) and polio type, with the number of detections in the column detections. No case identifier, province, district or coordinate is kept.",
+   "key": [
+    "country",
+    "epi_block",
+    "onset_date",
+    "source",
+    "virus",
+    "polio_type"
+   ],
+   "time_columns": [
+    "onset_date",
+    "year"
+   ],
+   "geography_columns": [
+    "country",
+    "epi_block"
+   ],
+   "metrics": [
+    {
+     "name": "countries_with_virus",
+     "definition": "outbreak countries: countries that reported at least one virus (any virus type, any source) in the selected period. Definition given by the owner on 7 Dec 2026. Always name the period (a year, or the last 12 months as a list of months)",
+     "formula": "distinct country in the rows of the period"
+    },
+    {
+     "name": "outbreak_country_list",
+     "definition": "the countries of countries_with_virus with their detections, first and last onset date",
+     "formula": "group by country: sum(detections), min and max onset_date"
+    },
+    {
+     "name": "detections",
+     "definition": "viruses detected (an AFP case, a contact, a community case or an environmental sample each count once)",
+     "formula": "sum(detections)"
+    },
+    {
+     "name": "latest_onset",
+     "definition": "latest onset date in the line list: the data stop here",
+     "formula": "max(onset_date)"
+    }
+   ],
+   "caveats": [
+    "Onset dates, not report dates: a detection reported late is added later, so recent months are incomplete. The data stop at the latest onset date (data_as_of); a question that ends later must say so.",
+    "'Outbreak country' = at least one virus reported in the period (owner, 7 Dec 2026). The period must be named: 2026 gives 19 countries, the 12 months to 18 Aug 2026 gives 20 (line list copy of 14 Sep 2026). The line list includes vaccine-derived viruses that are not circulating (VDPV1, 2, 3), wild poliovirus and environmental samples: filter on virus (cVDPV, WPV) if only circulating viruses are meant, and say which.",
+    "Country names are written in upper case as in the line list; the admin data may spell some differently (for example accents): check the match before passing the list as a country filter to another dataset (21 admin countries in 2026; Algeria, Kenya and South Africa have virus detections but no 2026 admin record).",
+    "Aggregated indicators only: never give case identifiers (EPID), districts or coordinates, even if asked; they are not in this dataset.",
+    "The file is only as recent as the last run of refresh_dash_inputs (step polio line list) and of the line list itself on SharePoint: say the data_as_of date."
+   ],
+   "pages": [
+    "workflows/18_data_catalogue_and_natural_language.md"
    ]
   }
  ],

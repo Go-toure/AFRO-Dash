@@ -1808,6 +1808,50 @@
    }
   },
   {
+   "id": "virus_01",
+   "dataset": "polio_viruses",
+   "question": "How many countries reported at least one virus in 2026 (outbreak countries)?",
+   "code": "df[df.year==2026].country.nunique()",
+   "tolerance": 0,
+   "expected": 19,
+   "as_of": "2026-12-07",
+   "tool_call": {
+    "dataset": "polio_viruses",
+    "metric": "countries_with_virus",
+    "year": 2026,
+    "pick": "value"
+   }
+  },
+  {
+   "id": "virus_02",
+   "dataset": "polio_viruses",
+   "question": "How many virus detections were reported in 2026?",
+   "code": "int(df[df.year==2026].detections.sum())",
+   "tolerance": 0,
+   "expected": 250,
+   "as_of": "2026-12-07",
+   "tool_call": {
+    "dataset": "polio_viruses",
+    "metric": "detections",
+    "year": 2026,
+    "pick": "value"
+   }
+  },
+  {
+   "id": "virus_03",
+   "dataset": "polio_viruses",
+   "question": "What is the latest onset date in the polio line list?",
+   "code": "str(pd.to_datetime(df.onset_date).max().date())",
+   "tolerance": 0,
+   "expected": "2026-08-18",
+   "as_of": "2026-12-07",
+   "tool_call": {
+    "dataset": "polio_viruses",
+    "metric": "latest_onset",
+    "pick": "value"
+   }
+  },
+  {
    "id": "settlement_01",
    "dataset": "settlement",
    "question": "How many monitor routes that found missed children are in the IM settlement files (quality rules applied)?",
@@ -1860,7 +1904,8 @@
   "im_repository": "Regional_IM_repository_cleaned.csv",
   "raw_vaccine_accountability": "NGA_829.parquet",
   "raw_team_supervision": "NGA_16194.parquet",
-  "rawcat": "raw_catalog.json"
+  "rawcat": "raw_catalog.json",
+  "polio_viruses": "AFRO_polio_viruses.csv"
  },
  "as_of_admin": "2026-11-26 (snapshot AFRO_admin_data__20261126_071316)",
  "assistant_datasets": [
@@ -1880,6 +1925,7 @@
   "raw_team_supervision",
   "raw_vaccine_accountability",
   "rawcat",
-  "settlement"
+  "settlement",
+  "polio_viruses"
  ]
 }

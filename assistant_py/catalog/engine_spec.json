@@ -1487,6 +1487,79 @@
     "response",
     "round"
    ]
+  },
+  "polio_viruses": {
+   "semantic": "polio_viruses",
+   "date_col": "onset_date",
+   "entity": "detections",
+   "usecols": [
+    "country",
+    "epi_block",
+    "onset_date",
+    "year",
+    "source",
+    "virus",
+    "polio_type",
+    "detections"
+   ],
+   "dims": {
+    "country": "country",
+    "year": "year",
+    "block": "epi_block",
+    "source": "source",
+    "virus": "virus",
+    "polio_type": "polio_type"
+   },
+   "metrics": {
+    "countries_with_virus": {
+     "unit": "countries",
+     "def": "outbreak countries: countries that reported at least one virus (any type, any source) in the selected period",
+     "formula": "distinct country",
+     "expr": "df.country.nunique()",
+     "kind": "scalar"
+    },
+    "outbreak_country_list": {
+     "unit": "detections",
+     "def": "countries that reported at least one virus in the period, with detections, first and last onset date",
+     "formula": "group by country: sum(detections), min and max onset_date",
+     "expr": "df.groupby('country').agg(detections=('detections','sum'),first_onset=('onset_date','min'),last_onset=('onset_date','max')).reset_index().sort_values(['detections','country'],ascending=[False,True])",
+     "kind": "table"
+    },
+    "detections": {
+     "unit": "virus detections",
+     "def": "viruses detected (AFP cases, contacts, community cases and environmental samples, one each)",
+     "formula": "sum(detections)",
+     "expr": "int(df.detections.sum())",
+     "kind": "scalar"
+    },
+    "latest_onset": {
+     "unit": "date",
+     "def": "latest onset date in the line list",
+     "formula": "max(onset_date)",
+     "expr": "df['.date'].max()",
+     "kind": "date"
+    }
+   },
+   "warnings": [
+    {
+     "metrics": [
+      "countries_with_virus",
+      "outbreak_country_list",
+      "detections"
+     ],
+     "text": "Detections are counted by onset date: the most recent weeks are incomplete. Any virus type is counted, vaccine-derived (VDPV) and environmental samples included; filter on virus to keep only circulating types."
+    }
+   ],
+   "sources": [
+    {
+     "kind": "csv",
+     "path": "@dash/input/AFRO_polio_viruses.csv"
+    },
+    {
+     "kind": "csv",
+     "path": "@data/refresh_dash_inputs/data/AFRO_polio_viruses.csv"
+    }
+   ]
   }
  },
  "generated_at": "2026-11-26"
