@@ -792,13 +792,18 @@
    "metrics": [
     {
      "name": "countries_with_virus",
-     "definition": "outbreak countries: countries that reported at least one virus (any virus type, any source) in the selected period. Definition given by the owner on 7 Dec 2026. Always name the period (a year, or the last 12 months as a list of months)",
+     "definition": "countries that reported at least one virus of ANY type or source (vaccine-derived non-circulating, wild, environmental) in the selected period. NOT the outbreak count (see outbreak_countries): 22 in 2026 against 16 outbreak countries",
      "formula": "distinct country in the rows of the period"
     },
     {
+     "name": "outbreak_countries",
+     "definition": "outbreak countries (GPEI SOP virus types, 7 Dec 2026): countries with at least one circulating vaccine-derived (cVDPV) or wild poliovirus detection, from any source, in the 12 months before the latest onset date (an 'active' outbreak: 18 countries to 11 Nov 2026), or inside the year or months asked (2026: 16). Plain VDPV and aVDPV detections are events, not outbreaks",
+     "formula": "distinct country, virus cVDPV* or WPV*, onset within 365 days of the latest onset of the selection"
+    },
+    {
      "name": "outbreak_country_list",
-     "definition": "the countries of countries_with_virus with their detections, first and last onset date",
-     "formula": "group by country: sum(detections), min and max onset_date"
+     "definition": "the outbreak countries of outbreak_countries with their circulating detections (human and environmental), virus types, first and last onset date",
+     "formula": "group by country: sum(detections), human and environmental detections, virus types, min and max onset_date"
     },
     {
      "name": "detections",
@@ -824,11 +829,16 @@
      "name": "detections_not_covered",
      "definition": "detections with no round of the right vaccine started in their district since the onset date (includes detections after the last round of the admin data)",
      "formula": "sum(detections) where rounds_after is 0"
+    },
+    {
+     "name": "countries_with_virus_list",
+     "definition": "countries with ANY virus detection in the period (not the outbreak list), with detections, first and last onset date",
+     "formula": "group by country: sum(detections), min and max onset_date"
     }
    ],
    "caveats": [
     "Onset dates, not report dates: a detection reported late is added later, so recent months are incomplete. The data stop at the latest onset date (data_as_of); a question that ends later must say so.",
-    "'Outbreak country' = at least one virus reported in the period (owner, 7 Dec 2026). The period must be named: 2026 gives 19 countries, the 12 months to 18 Aug 2026 gives 20 (line list copy of 14 Sep 2026). The line list includes vaccine-derived viruses that are not circulating (VDPV1, 2, 3), wild poliovirus and environmental samples: filter on virus (cVDPV, WPV) if only circulating viruses are meant, and say which.",
+    "Outbreak country = a country with a circulating vaccine-derived (cVDPV) or wild poliovirus detection from any source (GPEI SOP v5, March 2026: outbreaks are WPV or cVDPV with local transmission; plain VDPV is an event). Default window: the 12 months before the latest onset date (18 countries to 11 Nov 2026); for the calendar year 2026 it is 16. The earlier owner definition 'at least one virus of any type' (22 countries in 2026) is kept as countries_with_virus and is not the outbreak count. Two things are not checked: local transmission and the SOP rule that environmental detections need two linked samples (non-overlapping catchments, or the same site two months apart); say that the figure is an upper bound of the official outbreak list, which belongs to GPEI. Non-circulating VDPV countries in 2026: Botswana, Cameroon, Mozambique, South Africa, Tanzania, Zambia.",
     "Country names are written in upper case as in the line list; the admin data may spell some differently (for example accents): check the match before passing the list as a country filter to another dataset (21 admin countries in 2026; Algeria, Kenya and South Africa have virus detections but no 2026 admin record).",
     "Aggregated indicators only: provinces are given, but never case identifiers (EPID), districts or coordinates, even if asked; they are not in this dataset. The district is used only inside the refresh to count rounds_after.",
     "The file is only as recent as the last run of refresh_dash_inputs (step polio line list) and of the line list itself on SharePoint: say the data_as_of date.",

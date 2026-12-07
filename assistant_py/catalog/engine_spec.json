@@ -1518,16 +1518,16 @@
    "metrics": {
     "countries_with_virus": {
      "unit": "countries",
-     "def": "outbreak countries: countries that reported at least one virus (any type, any source) in the selected period",
+     "def": "countries that reported at least one virus of ANY type or source (vaccine-derived, wild, environmental) in the selected period. NOT the outbreak count: use outbreak_countries",
      "formula": "distinct country",
      "expr": "df.country.nunique()",
      "kind": "scalar"
     },
     "outbreak_country_list": {
      "unit": "detections",
-     "def": "countries that reported at least one virus in the period, with detections, first and last onset date",
-     "formula": "group by country: sum(detections), min and max onset_date",
-     "expr": "df.groupby('country').agg(detections=('detections','sum'),first_onset=('onset_date','min'),last_onset=('onset_date','max')).reset_index().sort_values(['detections','country'],ascending=[False,True])",
+     "def": "the outbreak countries (see outbreak_countries) with their circulating detections, split into human samples (AFP, contact, community) and environmental samples, the virus types, first and last onset date",
+     "formula": "group by country: sum(detections), human and environmental detections, virus types, min and max onset date",
+     "expr": "(lambda c: c.assign(h=(c.source!='ENV')*c.detections, e=(c.source=='ENV')*c.detections).groupby('country').agg(detections=('detections','sum'),human_samples=('h','sum'),environmental=('e','sum'),viruses=('virus',lambda s: ', '.join(sorted(set(s)))),first_onset=('onset_date','min'),last_onset=('onset_date','max')).reset_index().sort_values(['detections','country'],ascending=[False,True]))(df[df.virus.str.upper().str.match('^(CVDPV|WPV)')&(df['.date']>df['.date'].max()-pd.Timedelta(days=365))])",
      "kind": "table"
     },
     "detections": {
@@ -1564,14 +1564,30 @@
      "formula": "sum(detections) where rounds_after is 0",
      "expr": "int(df[df.rounds_after.astype(str)=='0'].detections.sum())",
      "kind": "scalar"
+    },
+    "countries_with_virus_list": {
+     "unit": "detections",
+     "def": "countries with any virus detection in the period (not the outbreak list), with detections, first and last onset date",
+     "formula": "group by country: sum(detections), min and max onset_date",
+     "expr": "df.groupby('country').agg(detections=('detections','sum'),first_onset=('onset_date','min'),last_onset=('onset_date','max')).reset_index().sort_values(['detections','country'],ascending=[False,True])",
+     "kind": "table"
+    },
+    "outbreak_countries": {
+     "unit": "countries",
+     "def": "outbreak countries (SOP virus types): countries with at least one circulating vaccine-derived (cVDPV) or wild poliovirus detection, from any source, in the 12 months before the latest onset date of the selection (an 'active' outbreak). With year or month filters it counts inside that period",
+     "formula": "distinct country where virus starts with cVDPV or WPV and onset date is within 365 days of the latest onset of the selection",
+     "expr": "df[df.virus.str.upper().str.match('^(CVDPV|WPV)')&(df['.date']>df['.date'].max()-pd.Timedelta(days=365))].country.nunique()",
+     "kind": "scalar"
     }
    },
    "warnings": [
     {
      "metrics": [
       "countries_with_virus",
-      "outbreak_country_list",
-      "detections"
+      "countries_with_virus_list",
+      "detections",
+      "outbreak_countries",
+      "outbreak_country_list"
      ],
      "text": "Detections are counted by onset date: the most recent weeks are incomplete. Any virus type is counted, vaccine-derived (VDPV) and environmental samples included; filter on virus to keep only circulating types."
     },
@@ -1582,6 +1598,13 @@
       "detections_not_covered"
      ],
      "text": "Covered means at least one round of the right vaccine started in the detection's DISTRICT after its onset date (admin data, round = Response + Round_Add). It does not tell whether the case was in the target age group (the line list has no age) or whether the child was reached. 'not_covered_yet' includes detections after the last round of the admin data (ends on the data_as_of date of the admin dataset); 'unknown' means the district was not found in the admin data (detections before 2022 and name differences). Filter on serotype (Type 2 = cVDPV2, VDPV2 and aVDPV2; Type 1; Type 3) and on the period to match a report."
+    },
+    {
+     "metrics": [
+      "outbreak_countries",
+      "outbreak_country_list"
+     ],
+     "text": "Outbreak countries follow the GPEI SOP virus types (circulating vaccine-derived or wild poliovirus; plain VDPV detections are events). Local transmission and the two-sample rule for environmental detections are NOT checked: this is an upper bound of the official outbreak list. Without a year or months the window is the 12 months before the latest onset date."
     }
    ],
    "sources": [

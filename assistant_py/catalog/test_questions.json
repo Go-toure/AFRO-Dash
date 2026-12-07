@@ -1810,7 +1810,7 @@
   {
    "id": "virus_01",
    "dataset": "polio_viruses",
-   "question": "How many countries reported at least one virus in 2026 (outbreak countries)?",
+   "question": "How many countries reported at least one virus of any type in 2026 (not the outbreak count)?",
    "code": "df[df.year==2026].country.nunique()",
    "tolerance": 0,
    "expected": 22,
@@ -1940,6 +1940,35 @@
      "serotype": "Type 2"
     },
     "pick": "value"
+   }
+  },
+  {
+   "id": "virus_04",
+   "dataset": "polio_viruses",
+   "question": "How many outbreak countries are there (cVDPV or wild poliovirus, last 12 months)?",
+   "code": "df[df.virus.str.upper().str.match('^(CVDPV|WPV)')&(pd.to_datetime(df.onset_date)>pd.to_datetime(df.onset_date).max()-pd.Timedelta(days=365))].country.nunique()",
+   "tolerance": 0,
+   "expected": 18,
+   "as_of": "2026-12-07",
+   "tool_call": {
+    "dataset": "polio_viruses",
+    "metric": "outbreak_countries",
+    "pick": "value"
+   }
+  },
+  {
+   "id": "virus_05",
+   "dataset": "polio_viruses",
+   "question": "How many outbreak countries (cVDPV or wild poliovirus) reported a virus in 2026?",
+   "code": "df[df.virus.str.upper().str.match('^(CVDPV|WPV)')&(df.year==2026)].country.nunique()",
+   "tolerance": 0,
+   "expected": 16,
+   "as_of": "2026-12-07",
+   "tool_call": {
+    "dataset": "polio_viruses",
+    "metric": "outbreak_countries",
+    "pick": "value",
+    "year": 2026
    }
   }
  ],
