@@ -765,18 +765,20 @@
   },
   {
    "id": "polio_viruses",
-   "title": "Polio virus detections (WHO AFRO line list, summary by country, onset date, source and virus)",
+   "title": "Polio virus detections (WHO AFRO line list, summary by country, province, onset date, source and virus)",
    "repo": "refresh_dash_inputs",
    "file": "AFRO-Dash/input/AFRO_polio_viruses.csv",
    "format": "csv, written by refresh_dash_inputs/scripts/prepare_the_AFRO_SIA_Dashboard_input.py (step: polio line list) from the WHO AFRO line list (AllPolioviruses workbook on SharePoint)",
-   "grain": "one row = one country, epi block, onset date, source (AFP, ENV, CONTACT, COMMUNITY), virus (cVDPV1, cVDPV2, cVDPV3, VDPV1, VDPV2, VDPV3, WPV1) and polio type, with the number of detections in the column detections. No case identifier, province, district or coordinate is kept.",
+   "grain": "one row = one country, epi block, province, onset date, source (AFP, ENV, CONTACT, COMMUNITY), virus (cVDPV1, cVDPV2, cVDPV3, VDPV1, VDPV2, VDPV3, WPV1), polio type, serotype (Type 1, 2, 3) and rounds_after, with the number of detections in the column detections. rounds_after = the number of campaign rounds (right vaccine: nOPV2 for type 2, bOPV for types 1 and 3, co-administration included) that started in the detection's district after its onset date, from the admin data: 0, 1, 2+ or blank (district not found). No case identifier, district or coordinate is kept.",
    "key": [
     "country",
     "epi_block",
+    "province",
     "onset_date",
     "source",
     "virus",
-    "polio_type"
+    "polio_type",
+    "rounds_after"
    ],
    "time_columns": [
     "onset_date",
@@ -784,7 +786,8 @@
    ],
    "geography_columns": [
     "country",
-    "epi_block"
+    "epi_block",
+    "province"
    ],
    "metrics": [
     {
@@ -806,14 +809,31 @@
      "name": "latest_onset",
      "definition": "latest onset date in the line list: the data stop here",
      "formula": "max(onset_date)"
+    },
+    {
+     "name": "detections_by_coverage",
+     "definition": "detections by province split into covered by 1 round, covered by 2 or more rounds, not covered yet (no round started in the district since onset) and unknown (district not in the admin data). Use it with the filters country, serotype and months to write the 'covered by 1 SIA / not covered yet' note",
+     "formula": "group by province: sum(detections) by rounds_after"
+    },
+    {
+     "name": "detections_covered",
+     "definition": "detections with at least one round of the right vaccine started in their district after the onset date",
+     "formula": "sum(detections) where rounds_after is 1 or 2+"
+    },
+    {
+     "name": "detections_not_covered",
+     "definition": "detections with no round of the right vaccine started in their district since the onset date (includes detections after the last round of the admin data)",
+     "formula": "sum(detections) where rounds_after is 0"
     }
    ],
    "caveats": [
     "Onset dates, not report dates: a detection reported late is added later, so recent months are incomplete. The data stop at the latest onset date (data_as_of); a question that ends later must say so.",
     "'Outbreak country' = at least one virus reported in the period (owner, 7 Dec 2026). The period must be named: 2026 gives 19 countries, the 12 months to 18 Aug 2026 gives 20 (line list copy of 14 Sep 2026). The line list includes vaccine-derived viruses that are not circulating (VDPV1, 2, 3), wild poliovirus and environmental samples: filter on virus (cVDPV, WPV) if only circulating viruses are meant, and say which.",
     "Country names are written in upper case as in the line list; the admin data may spell some differently (for example accents): check the match before passing the list as a country filter to another dataset (21 admin countries in 2026; Algeria, Kenya and South Africa have virus detections but no 2026 admin record).",
-    "Aggregated indicators only: never give case identifiers (EPID), districts or coordinates, even if asked; they are not in this dataset.",
-    "The file is only as recent as the last run of refresh_dash_inputs (step polio line list) and of the line list itself on SharePoint: say the data_as_of date."
+    "Aggregated indicators only: provinces are given, but never case identifiers (EPID), districts or coordinates, even if asked; they are not in this dataset. The district is used only inside the refresh to count rounds_after.",
+    "The file is only as recent as the last run of refresh_dash_inputs (step polio line list) and of the line list itself on SharePoint: say the data_as_of date.",
+    "Covered = a round of the right vaccine started in the detection's DISTRICT after its onset date (owner's rule, 7 Dec 2026). The line list has NO age field, so 'older age group' (cases outside the age group targeted) cannot be found: the figures cannot separate them from 'not covered yet'; say so. Detections before 2022 and districts whose name differs from the admin data are 'unknown' (about 10% of detections).",
+    "The chart of detections and rounds by province is the tool make_polio_timeline (dots: this dataset; lines: round start dates of the admin data). Provinces are written as in each source: a spelling variant (for example SUD KIVU and SUD-KIVU) is a separate row."
    ],
    "pages": [
     "workflows/18_data_catalogue_and_natural_language.md"

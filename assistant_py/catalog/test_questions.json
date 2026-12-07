@@ -1891,6 +1891,56 @@
     "metric": "routes_left_out",
     "pick": "value"
    }
+  },
+  {
+   "id": "cov_01",
+   "dataset": "polio_viruses",
+   "question": "How many type 2 detections in the Democratic Republic of the Congo from July to November 2026 had at least one round started in their district after onset?",
+   "code": "int(df[(df.country=='DEMOCRATIC REPUBLIC OF THE CONGO')&(df.serotype=='Type 2')&(df.onset_date>='2026-07-01')&df.rounds_after.astype(str).isin(['1','2+'])].detections.sum())",
+   "tolerance": 0,
+   "expected": 77,
+   "as_of": "2026-12-07",
+   "tool_call": {
+    "dataset": "polio_viruses",
+    "metric": "detections_covered",
+    "country": "DEMOCRATIC REPUBLIC OF THE CONGO",
+    "months": [
+     "2026-07",
+     "2026-08",
+     "2026-09",
+     "2026-10",
+     "2026-11"
+    ],
+    "filters": {
+     "serotype": "Type 2"
+    },
+    "pick": "value"
+   }
+  },
+  {
+   "id": "cov_02",
+   "dataset": "polio_viruses",
+   "question": "How many type 2 detections in the Democratic Republic of the Congo from July to November 2026 are not covered yet (no round started in their district since onset)?",
+   "code": "int(df[(df.country=='DEMOCRATIC REPUBLIC OF THE CONGO')&(df.serotype=='Type 2')&(df.onset_date>='2026-07-01')&(df.rounds_after.astype(str)=='0')].detections.sum())",
+   "tolerance": 0,
+   "expected": 13,
+   "as_of": "2026-12-07",
+   "tool_call": {
+    "dataset": "polio_viruses",
+    "metric": "detections_not_covered",
+    "country": "DEMOCRATIC REPUBLIC OF THE CONGO",
+    "months": [
+     "2026-07",
+     "2026-08",
+     "2026-09",
+     "2026-10",
+     "2026-11"
+    ],
+    "filters": {
+     "serotype": "Type 2"
+    },
+    "pick": "value"
+   }
   }
  ],
  "sources": {

@@ -1495,11 +1495,14 @@
    "usecols": [
     "country",
     "epi_block",
+    "province",
     "onset_date",
     "year",
     "source",
     "virus",
     "polio_type",
+    "serotype",
+    "rounds_after",
     "detections"
    ],
    "dims": {
@@ -1508,7 +1511,9 @@
     "block": "epi_block",
     "source": "source",
     "virus": "virus",
-    "polio_type": "polio_type"
+    "polio_type": "polio_type",
+    "province": "province",
+    "serotype": "serotype"
    },
    "metrics": {
     "countries_with_virus": {
@@ -1538,6 +1543,27 @@
      "formula": "max(onset_date)",
      "expr": "df['.date'].max()",
      "kind": "date"
+    },
+    "detections_by_coverage": {
+     "unit": "detections",
+     "def": "virus detections by province with the number of rounds that started in the detection's district after its onset date (district-level rule, vaccine fitted to the virus: nOPV2 for type 2, bOPV for types 1 and 3): covered by 1 round, by 2 or more, not covered yet, or unknown (district not found in the admin data)",
+     "formula": "group by province: sum(detections) split on rounds_after (1, 2+, 0, blank)",
+     "expr": "(lambda g: g.assign(rounds_after=g.rounds_after.fillna('').astype(str)).pivot_table(index='province',columns='rounds_after',values='detections',aggfunc='sum',fill_value=0).reindex(columns=['1','2+','0',''],fill_value=0).rename(columns={'1':'covered_by_1_round','2+':'covered_by_2_plus_rounds','0':'not_covered_yet','':'unknown'}).assign(detections=lambda x: x.sum(axis=1)).reset_index().sort_values(['detections','province'],ascending=[False,True]))(df)",
+     "kind": "table"
+    },
+    "detections_covered": {
+     "unit": "detections",
+     "def": "detections with at least one round (right vaccine) that started in their district after the onset date",
+     "formula": "sum(detections) where rounds_after is 1 or 2+",
+     "expr": "int(df[df.rounds_after.astype(str).isin(['1','2+'])].detections.sum())",
+     "kind": "scalar"
+    },
+    "detections_not_covered": {
+     "unit": "detections",
+     "def": "detections with NO round (right vaccine) started in their district since the onset date",
+     "formula": "sum(detections) where rounds_after is 0",
+     "expr": "int(df[df.rounds_after.astype(str)=='0'].detections.sum())",
+     "kind": "scalar"
     }
    },
    "warnings": [
@@ -1548,6 +1574,14 @@
       "detections"
      ],
      "text": "Detections are counted by onset date: the most recent weeks are incomplete. Any virus type is counted, vaccine-derived (VDPV) and environmental samples included; filter on virus to keep only circulating types."
+    },
+    {
+     "metrics": [
+      "detections_by_coverage",
+      "detections_covered",
+      "detections_not_covered"
+     ],
+     "text": "Covered means at least one round of the right vaccine started in the detection's DISTRICT after its onset date (admin data, round = Response + Round_Add). It does not tell whether the case was in the target age group (the line list has no age) or whether the child was reached. 'not_covered_yet' includes detections after the last round of the admin data (ends on the data_as_of date of the admin dataset); 'unknown' means the district was not found in the admin data (detections before 2022 and name differences). Filter on serotype (Type 2 = cVDPV2, VDPV2 and aVDPV2; Type 1; Type 3) and on the period to match a report."
     }
    ],
    "sources": [
