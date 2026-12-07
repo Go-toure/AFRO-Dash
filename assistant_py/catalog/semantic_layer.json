@@ -185,7 +185,7 @@
     },
     {
      "name": "campaign_count",
-     "definition": "distinct Response names (a campaign) or distinct Response and Round_Add (a round)",
+     "definition": "distinct Response names (a campaign). A ROUND conducted = distinct country, Response, Round_Add (64 in 2026, 2 Dec): co-administration is ONE round, also when some districts used one vaccine only. With the vaccine type it is 69: not rounds, give it as second figure only",
      "formula": "Response.nunique()"
     }
    ],
@@ -198,7 +198,7 @@
     "Integ* flags are written Yes, yes, YES, No, NO, 0: compare case-insensitively. AFRO_block has a typo variant 'LBC' for 'LCB'.",
     "Pending rounds (no records 15 days after the start) are not in the file: absence of a record is not zero coverage (Pending_admin_data.xlsx lists them).",
     "Response is empty on 3.4% of records and written differently in old campaigns; the lookup is the authority for campaign name, date and round.",
-    "The dashboard has two figures: 'Doses administered' (sum of TotalNbrVaccPolio over all rounds, 367.6 million in 2026) and 'Children vaccinated' (for each country the month with the most vaccinations, summed over countries, 188.6 million in 2026). Never call the sum of rounds 'children vaccinated'."
+    "The dashboard has two figures: 'Doses administered' (sum of TotalNbrVaccPolio over all rounds, 380.5 million in 2026 on 2 Dec 2026) and 'Children vaccinated' (for each country the month with the most vaccinations, summed over countries, 195.8 million on 2 Dec 2026): an estimate, not distinct children, so 'received at least one dose' cannot be answered exactly. Never call the sum of rounds 'children vaccinated'."
    ],
    "dashboard_tools": [
     "get_admin_summary",

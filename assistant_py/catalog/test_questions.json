@@ -1767,14 +1767,43 @@
   {
    "id": "eng_33",
    "dataset": "admin",
-   "question": "How many campaign rounds (distinct country, campaign, round and vaccine type) have administrative records in 2026?",
-   "code": "len(df[df.Year==2026][['Country','Response','Round_Add','Vaccine_type']].drop_duplicates())",
+   "question": "How many campaign rounds were conducted in 2026 (a round given with two vaccines at once counts once)?",
+   "code": "len(df[(df.Year==2026)&(df.Vaccine_type!='MR')][['Country','Response','Round_Add']].drop_duplicates())",
    "tolerance": 0,
-   "expected": 69,
+   "expected": 64,
    "tool_call": {
     "dataset": "admin",
     "metric": "rounds",
     "year": 2026,
+    "pick": "value"
+   }
+  },
+  {
+   "id": "eng_34",
+   "dataset": "admin",
+   "question": "How many round and vaccine-type combinations (country, campaign, round, vaccine type) have records in 2026, and why is it more than the number of rounds conducted?",
+   "code": "len(df[(df.Year==2026)&(df.Vaccine_type!='MR')][['Country','Response','Round_Add','Vaccine_type']].drop_duplicates())",
+   "tolerance": 0,
+   "expected": 69,
+   "tool_call": {
+    "dataset": "admin",
+    "metric": "rounds_by_vaccine",
+    "year": 2026,
+    "pick": "value"
+   }
+  },
+  {
+   "id": "eng_35",
+   "dataset": "admin",
+   "question": "How many campaign rounds were conducted in South Sudan in 2026? (the same round was given as a single vaccine in some districts and as the co-administered pair in others)",
+   "code": "len(df[(df.Year==2026)&(df.Country=='SOUTH SUDAN')&(df.Vaccine_type!='MR')][['Country','Response','Round_Add']].drop_duplicates())",
+   "tolerance": 0,
+   "expected": 3,
+   "tool_call": {
+    "dataset": "admin",
+    "metric": "rounds",
+    "year": 2026,
+    "country": "South Sudan",
     "pick": "value"
    }
   },

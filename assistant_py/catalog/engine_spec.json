@@ -343,13 +343,34 @@
     },
     "rounds": {
      "unit": "rounds",
-     "def": "campaign rounds with records: distinct (country, response, round, vaccine type)",
-     "formula": "distinct (Country, Response, Round_Add, Vaccine_type)",
-     "expr": "len(df[['Country','Response','Round_Add','Vaccine_type']].drop_duplicates())",
+     "def": "campaign rounds conducted: distinct (country, response, round). A round given with two vaccines at once (co-administration), or with a single vaccine in some districts and the co-administered pair in others on the same dates, is ONE round. The vaccine type is not part of the key",
+     "formula": "distinct (Country, Response, Round_Add), MR excluded",
+     "expr": "len(df[df.Vaccine_type!='MR'][['Country','Response','Round_Add']].drop_duplicates())",
+     "kind": "scalar"
+    },
+    "rounds_by_vaccine": {
+     "unit": "round-vaccine combinations",
+     "def": "distinct (country, response, round, vaccine type): NOT the number of rounds conducted, because a round that used different vaccines in different districts is counted once per vaccine type. Give it only as the second figure, named as such",
+     "formula": "distinct (Country, Response, Round_Add, Vaccine_type), MR excluded",
+     "expr": "len(df[df.Vaccine_type!='MR'][['Country','Response','Round_Add','Vaccine_type']].drop_duplicates())",
      "kind": "scalar"
     }
    },
    "warnings": [
+    {
+     "metrics": [
+      "rounds"
+     ],
+     "count": "int((df.groupby(['Country','Response','Round_Add']).Vaccine_type.nunique()>1).sum())",
+     "text": "{n} round(s) in this selection used different vaccines in different districts on the same dates (a single vaccine in some, the co-administered pair in others): each is counted ONCE as one round. A co-administered round is one round, not two."
+    },
+    {
+     "metrics": [
+      "rounds_by_vaccine"
+     ],
+     "count": "int((df.groupby(['Country','Response','Round_Add']).Vaccine_type.nunique()>1).sum())",
+     "text": "This is NOT the number of rounds conducted: {n} round(s) used more than one vaccine type and are counted once per vaccine type. Use the metric rounds for the number of rounds."
+    },
     {
      "metrics": [
       "children_vaccinated",
