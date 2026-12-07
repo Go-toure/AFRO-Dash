@@ -71,7 +71,16 @@ def render_timeline(eng, country, from_month="2023-01", to_month=None, serotype=
     a["prov"] = a["Province"].map(lambda s: pk.get(_key(s)))
     a = a[a["prov"].notna()].drop_duplicates(["prov", "date", "cls"])
 
-    fig, ax = plt.subplots(figsize=(15, max(3.2, 0.36 * len(prov) + 1.9)), dpi=150)
+    fig, ax = plt.subplots(figsize=(15, max(3.2, 0.36 * len(prov) + 2.2)), dpi=150)
+    # year bands: a light grey band on every other year, a darker line on 1 January, and the year with its number of detections above the plot
+    for yr in range(lo.year, hi.year + 1):
+        y0, y1 = max(pd.Timestamp(yr, 1, 1), lo), min(pd.Timestamp(yr, 12, 31), hi)
+        if (yr - lo.year) % 2 == 0:
+            ax.axvspan(y0 - pd.Timedelta(days=12) if yr == lo.year else y0, y1 + pd.Timedelta(days=12) if yr == hi.year else y1, color="#f4f6f9", zorder=0, linewidth=0)
+        if yr > lo.year:
+            ax.axvline(pd.Timestamp(yr, 1, 1), color="#9aa5b4", linewidth=1.1, zorder=1)
+        n_yr = int((v["date"].dt.year == yr).sum())
+        ax.text(y0 + (y1 - y0) / 2, 1.012, "%d (n=%d)" % (yr, n_yr), transform=ax.get_xaxis_transform(), ha="center", va="bottom", color=INK, fontsize=11, fontweight="bold")
     for _, r in a.iterrows():
         y = pos[r["prov"]]
         ax.plot([r["date"], r["date"]], [y - 0.38, y + 0.38], color=VACCINE_COLORS[r["cls"]], linewidth=1.6, solid_capstyle="butt", zorder=2)
@@ -103,8 +112,8 @@ def render_timeline(eng, country, from_month="2023-01", to_month=None, serotype=
     ax.legend(handles=handles, title="Legend", loc="center left", bbox_to_anchor=(1.01, 0.5), frameon=False, labelcolor=INK, title_fontsize=11, fontsize=9.5)
     sero = (" · " + serotype) if serotype else ""
     ttl = title or "Provincial distribution of poliovirus detections and SIAs implemented, %s%s" % (country.title(), sero)
-    ax.set_title(ttl, loc="left", color=INK, fontsize=12.5, pad=30)
-    ax.text(0, 1.008, "Dots: detections by onset date (line list). Lines: round start by province (admin data). Detections: %d · rounds drawn: %d" % (len(v), len(a)),
+    ax.set_title(ttl, loc="left", color=INK, fontsize=12.5, pad=46)
+    ax.text(0, 1.055, "Dots: detections by onset date (line list). Lines: round start by province (admin data). Detections: %d · rounds drawn: %d" % (len(v), len(a)),
             transform=ax.transAxes, color=MUTED, fontsize=9)
     fig.tight_layout()
     buf = io.BytesIO()
