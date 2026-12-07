@@ -1813,7 +1813,7 @@
    "question": "How many countries reported at least one virus in 2026 (outbreak countries)?",
    "code": "df[df.year==2026].country.nunique()",
    "tolerance": 0,
-   "expected": 19,
+   "expected": 22,
    "as_of": "2026-12-07",
    "tool_call": {
     "dataset": "polio_viruses",
@@ -1828,7 +1828,7 @@
    "question": "How many virus detections were reported in 2026?",
    "code": "int(df[df.year==2026].detections.sum())",
    "tolerance": 0,
-   "expected": 250,
+   "expected": 403,
    "as_of": "2026-12-07",
    "tool_call": {
     "dataset": "polio_viruses",
@@ -1843,7 +1843,7 @@
    "question": "What is the latest onset date in the polio line list?",
    "code": "str(pd.to_datetime(df.onset_date).max().date())",
    "tolerance": 0,
-   "expected": "2026-08-18",
+   "expected": "2026-11-11",
    "as_of": "2026-12-07",
    "tool_call": {
     "dataset": "polio_viruses",
