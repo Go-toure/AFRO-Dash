@@ -206,10 +206,15 @@ lq_banner_text <- function(s) {
 }
 
 # cards side by side in one row (same light look as the stacked version)
+# text size (ggplot mm) of the label, the value and the detail of a card
+lq_card_sizes <- function() if (isTRUE(get0("SLM_COMPACT", ifnotfound = FALSE))) get0("SLM_CARD_MM", ifnotfound = c(label = lqs(2.8), value = lqs(7), sub = lqs(2.7))) else c(label = lqs(2.8), value = lqs(7), sub = lqs(2.7))
+# an empty strip with the margins of the cards row (the cards of the editable deck are drawn as native PowerPoint shapes over it)
+lq_cards_blank_gg <- function() ggplot2::ggplot() + ggplot2::theme_void() +
+  ggplot2::theme(plot.background = ggplot2::element_rect(fill = "white", colour = NA), plot.margin = ggplot2::margin(2, 14, 2, 8))
 lq_cards_row_gg <- function(label, value, sub, col) {
   C <- REFUSAL_COL
   n <- length(label)
-  csz <- if (isTRUE(get0("SLM_COMPACT", ifnotfound = FALSE))) get0("SLM_CARD_MM", ifnotfound = c(label = lqs(2.8), value = lqs(7), sub = lqs(2.7))) else c(label = lqs(2.8), value = lqs(7), sub = lqs(2.7))
+  csz <- lq_card_sizes()
   cd <- data.frame(x0 = seq_len(n) - 1, x1 = seq_len(n), label = label, value = value, sub = sub, col = col, stringsAsFactors = FALSE)
   ggplot2::ggplot(cd) +
     ggplot2::geom_rect(ggplot2::aes(xmin = x0 + 0.02, xmax = x1 - 0.02, ymin = 0.06, ymax = 0.94), fill = "white", colour = "#E3E8E1") +
@@ -225,22 +230,34 @@ lq_cards_row_gg <- function(label, value, sub, col) {
 
 lqas_exec_height <- function(res = NULL) 9.0
 
-lqas_exec_gg <- function(res) {
+# the four cards of the executive view (texts and colours): the one definition used by the picture and by the native cards of the editable deck
+lq_exec_cards_spec <- function(s) {
+  cnt <- s$cnt
+  list(label = c("Districts analysed", "High performing", "Fluctuating performance", "Never high performing"),
+       value = c(format(s$n, big.mark = ","), format(as.integer(cnt[["80-100%"]]), big.mark = ","), format(as.integer(cnt[["0-25%"]]), big.mark = ","), format(s$never, big.mark = ",")),
+       sub = c(paste0("in ", s$k, if (s$k == 1) " country" else " countries"),
+               paste0(lq_pct(cnt[["80-100%"]], s$n), " of districts\nhigh in 80% or more of rounds"),
+               paste0(lq_pct(cnt[["0-25%"]], s$n), " of districts\nhigh in under 25% of rounds"),
+               ""),
+       col = c("#A8C0C6", "#8CC9A0", "#E3A2A2", "#E3A2A2"))
+}
+LQ_EXEC_REL <- c(0.85, 1.5, 5.4, 0.6)      # relative heights of the header, the cards, the map and bars, the banner
+# What the editable deck needs to draw the cards as native shapes: the card texts, their sizes, colours and where the row sits in the figure
+lqas_exec_cards <- function(res) {
+  s <- lq_summary(res); if (is.null(s)) return(NULL)
+  C <- REFUSAL_COL
+  c(lq_exec_cards_spec(s), list(size = lq_card_sizes(), colours = c(muted = C$muted, navy = C$navy, text = C$text), rel = LQ_EXEC_REL, margin_pt = c(left = 8, right = 14, top = 2, bottom = 2)))
+}
+
+lqas_exec_gg <- function(res, native_cards = FALSE) {
   s <- lq_summary(res)
   if (is.null(s)) return(NULL)
   C <- REFUSAL_COL
   hd <- lq_header_gg("LQAS performance over time: how consistently districts are rated high",
                          paste0(lq_period_text(res$period_info), "  |  each district is judged by the percentage of its LQAS rounds rated \"high\""))
-  cnt <- s$cnt
-  cd <- lq_cards_row_gg(
-    c("Districts analysed", "High performing", "Fluctuating performance", "Never high performing"),
-    c(format(s$n, big.mark = ","), format(as.integer(cnt[["80-100%"]]), big.mark = ","), format(as.integer(cnt[["0-25%"]]), big.mark = ","), format(s$never, big.mark = ",")),
-    c(paste0("in ", s$k, if (s$k == 1) " country" else " countries"),
-      paste0(lq_pct(cnt[["80-100%"]], s$n), " of districts\nhigh in 80% or more of rounds"),
-      paste0(lq_pct(cnt[["0-25%"]], s$n), " of districts\nhigh in under 25% of rounds"),
-      ""),
-    c("#A8C0C6", "#8CC9A0", "#E3A2A2", "#E3A2A2"))
+  k <- lq_exec_cards_spec(s)
+  cd <- if (isTRUE(native_cards)) lq_cards_blank_gg() else lq_cards_row_gg(k$label, k$value, k$sub, k$col)
   mid <- cowplot::plot_grid(lq_map_panel(res), lq_country_panel(s), nrow = 1, rel_widths = c(1.2, 1.1))
   bn <- lq_banner_gg(lq_banner_text(s), C$navy)
-  cowplot::plot_grid(hd, cd, mid, bn, ncol = 1, rel_heights = c(0.85, 1.5, 5.4, 0.6))
+  cowplot::plot_grid(hd, cd, mid, bn, ncol = 1, rel_heights = LQ_EXEC_REL)
 }

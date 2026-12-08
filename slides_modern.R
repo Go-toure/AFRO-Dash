@@ -137,7 +137,13 @@ slm_build <- function(key, ctx) {
       lq <- slm_call(generate_lqas_summary_map_optimized,
                      c(list(data = ctx$dat, x = ctx$months, y = single_year, performance_ranges = NULL, show_province_labels = FALSE, block_type = "afro"), ctx$geo_args, ctx$lookups))
       g <- lqas_exec_gg(lq)
-      slm_fig(g, lqas_exec_height(lq))
+      f <- slm_fig(g, lqas_exec_height(lq))
+      # editable deck: the cards are drawn as native PowerPoint shapes (one shape per card, text inside it) over an empty strip, so the chart of the slide has a blank cards row
+      if (isTRUE(ctx$editable) && exists("lqas_exec_cards", mode = "function")) {
+        ge <- tryCatch(lqas_exec_gg(lq, native_cards = TRUE), error = function(e) NULL); cs <- tryCatch(lqas_exec_cards(lq), error = function(e) NULL)
+        if (!is.null(ge) && !is.null(cs)) { f$plot_edit <- ge; f$cards <- cs }
+      }
+      f
     },
     m_lqas_stack = {
       # the stacked bars of the District Performance tab: share of district results in each performance band, one bar per country, dashed line at 80% high
@@ -172,7 +178,10 @@ slm_build <- function(key, ctx) {
     fig$w <- cw
   } else fig$h <- min(fig$h, if (is.null(ctx$hmax)) 6.4 else ctx$hmax)
   fig$png <- slm_png(fig, dpi = if (is.null(ctx$dpi)) 150 else ctx$dpi)
-  if (isTRUE(ctx$editable)) { gg <- slm_grob(fig$plot, fig$w, fig$h, if (is.null(ctx$dpi)) 150 else ctx$dpi); if (!is.null(gg)) { fig$grob <- gg$grob; fig$points <- gg$points; fig$rasterized <- gg$rasterized } }
+  if (isTRUE(ctx$editable)) {
+    gg <- slm_grob(if (!is.null(fig$plot_edit)) fig$plot_edit else fig$plot, fig$w, fig$h, if (is.null(ctx$dpi)) 150 else ctx$dpi)
+    if (!is.null(gg)) { fig$grob <- gg$grob; fig$points <- gg$points; fig$rasterized <- gg$rasterized } else fig$cards <- NULL     # no editable chart: the picture (with its cards) is used
+  }
   fig
 }
 
@@ -198,7 +207,9 @@ slm_draw_order <- function(g) {
 #   "below" = the light branches drawn BEFORE the last heavy branch of their container (drawn under the picture)
 #   "above" = the light branches drawn AFTER the last heavy branch (drawn over the picture: e.g. Western Sahara in dark grey, which the maps add as the last layer;
 #             before, it was drawn under the picture and the Africa background of the picture hid it)
-slm_walk <- function(g, limit, mode) {
+# ctx (an environment, optional, "heavy" mode only): the heavy leaves are grouped by the container that holds them (for a map: its panel); ctx$n counts these containers and,
+# when ctx$target is set, only the leaves of that container are kept. One picture per map instead of one picture for the whole slide.
+slm_walk <- function(g, limit, mode, ctx = NULL) {
   if (isTRUE(mode)) mode <- "heavy" else if (identical(mode, FALSE)) mode <- "below"
   p <- slm_grob_points(g); kids <- slm_grob_children(g)
   if (p <= limit) return(if (mode == "below") g else grid::nullGrob())                # a light branch (its place is decided by its container)
@@ -206,15 +217,41 @@ slm_walk <- function(g, limit, mode) {
   if (!length(kids) || !any(kp > limit)) return(if (mode == "heavy") g else grid::nullGrob())   # a heavy branch with nothing lighter inside
   ord <- slm_draw_order(g); pos <- match(seq_along(kids), ord)                            # pos[i] = drawing rank of child i
   last <- max(pos[kp > limit])
+  unit_id <- NA_integer_
+  if (mode == "heavy" && !is.null(ctx)) {
+    leaf <- vapply(seq_along(kids), function(i) kp[i] > limit && (!length(slm_grob_children(kids[[i]])) || !any(vapply(slm_grob_children(kids[[i]]), slm_grob_points, numeric(1)) > limit)), logical(1))
+    if (any(leaf)) { ctx$n <- ctx$n + 1L; unit_id <- ctx$n }
+  }
   new <- lapply(seq_along(kids), function(i) {
     k <- kids[[i]]
-    if (mode == "heavy")  return(if (kp[i] > limit) slm_walk(k, limit, "heavy") else grid::nullGrob())
+    if (mode == "heavy") {
+      if (kp[i] <= limit) return(grid::nullGrob())
+      if (!is.null(ctx) && !is.null(ctx$target) && !is.na(unit_id) && unit_id != ctx$target && !any(vapply(slm_grob_children(k), slm_grob_points, numeric(1)) > limit)) return(grid::nullGrob())
+      return(slm_walk(k, limit, "heavy", ctx))
+    }
     if (mode == "below")  return(if (pos[i] <= last) slm_walk(k, limit, "below") else grid::nullGrob())
     if (pos[i] > last) k else if (kp[i] > limit) slm_walk(k, limit, "above") else grid::nullGrob()     # "above"
   })
   if (inherits(g, "gtable")) g$grobs <- new
   else { names(new) <- names(g$children); g <- grid::setChildren(g, do.call(grid::gList, new)) }
   g
+}
+# One transparent picture of a heavy grob (or of one map of it): the whole canvas is drawn, then cropped to the part that holds ink, and placed back at the same place
+slm_raster_unit <- function(heavy, w, h, dpi) {
+  f <- tempfile(fileext = ".png")
+  if (requireNamespace("ragg", quietly = TRUE)) ragg::agg_png(f, width = w, height = h, units = "in", res = dpi, background = "transparent")
+  else grDevices::png(f, width = w, height = h, units = "in", res = dpi, bg = "transparent")
+  ok <- tryCatch({ grid::grid.newpage(); grid::grid.draw(heavy); TRUE }, error = function(e) e)
+  grDevices::dev.off()
+  if (!isTRUE(ok)) stop(conditionMessage(ok))
+  img <- png::readPNG(f); H <- dim(img)[1]; W <- dim(img)[2]
+  if (dim(img)[3] < 4) return(grid::rasterGrob(img, x = 0.5, y = 0.5, width = grid::unit(1, "npc"), height = grid::unit(1, "npc"), interpolate = TRUE))
+  ink <- img[, , 4] > 0
+  rr <- which(rowSums(ink) > 0); cc <- which(colSums(ink) > 0)
+  if (!length(rr) || !length(cc)) return(grid::nullGrob())
+  r0 <- min(rr); r1 <- max(rr); c0 <- min(cc); c1 <- max(cc)
+  grid::rasterGrob(img[r0:r1, c0:c1, , drop = FALSE], x = grid::unit((c0 - 1) / W, "npc"), y = grid::unit(1 - r1 / H, "npc"), width = grid::unit((c1 - c0 + 1) / W, "npc"),
+                   height = grid::unit((r1 - r0 + 1) / H, "npc"), just = c("left", "bottom"), interpolate = TRUE)
 }
 slm_grob <- function(plot, w = NULL, h = NULL, dpi = 200, limit = 3000) {
   g <- tryCatch(if (inherits(plot, "patchwork")) patchwork::patchworkGrob(plot) else ggplot2::ggplotGrob(plot), error = function(e) NULL)
@@ -223,18 +260,14 @@ slm_grob <- function(plot, w = NULL, h = NULL, dpi = 200, limit = 3000) {
   if (pts <= limit) return(list(grob = g, points = pts, rasterized = 0))
   if (is.null(w) || is.null(h) || !requireNamespace("png", quietly = TRUE)) return(list(grob = g, points = pts, rasterized = 0))
   tryCatch({
-    heavy <- slm_walk(g, limit, "heavy"); below <- slm_walk(g, limit, "below"); above <- slm_walk(g, limit, "above")
-    f <- tempfile(fileext = ".png")
-    if (requireNamespace("ragg", quietly = TRUE)) ragg::agg_png(f, width = w, height = h, units = "in", res = dpi, background = "transparent")
-    else grDevices::png(f, width = w, height = h, units = "in", res = dpi, bg = "transparent")
-    ok <- tryCatch({ grid::grid.newpage(); grid::grid.draw(heavy); TRUE }, error = function(e) e)
-    grDevices::dev.off()
-    if (!isTRUE(ok)) stop(conditionMessage(ok))
-    img <- png::readPNG(f)
+    below <- slm_walk(g, limit, "below"); above <- slm_walk(g, limit, "above")
+    cx <- new.env(); cx$n <- 0L; cx$target <- 0L; invisible(slm_walk(g, limit, "heavy", cx))     # how many maps (containers of heavy layers) are there
+    pics <- if (cx$n >= 2) lapply(seq_len(cx$n), function(k) { cx$n <- 0L; cx$target <- k; slm_raster_unit(slm_walk(g, limit, "heavy", cx), w, h, dpi) })
+            else list(slm_raster_unit(slm_walk(g, limit, "heavy"), w, h, dpi))
     vec <- slm_grob_points(below) + slm_grob_points(above)
     below$name <- "slm_below"; above$name <- "slm_above"       # two copies of the same chart must not share a name (a gTree keeps one child per name)
-    list(grob = grid::grobTree(below, grid::rasterGrob(img, x = 0.5, y = 0.5, width = grid::unit(1, "npc"), height = grid::unit(1, "npc"), interpolate = TRUE), above),
-         points = vec, rasterized = pts - vec)
+    for (k in seq_along(pics)) pics[[k]]$name <- paste0("slm_map_", k)
+    list(grob = do.call(grid::grobTree, c(list(below), pics, list(above))), points = vec, rasterized = pts - vec, pictures = length(pics))
   }, error = function(e) list(grob = g, points = pts, rasterized = 0))
 }
 

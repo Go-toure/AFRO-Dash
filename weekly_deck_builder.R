@@ -224,7 +224,7 @@ wkd_figures <- function(rl, months = WKD_MONTHS, progress = function(msg, frac) 
         if (k %in% c("m_im_cards", "m_im_cv95", "m_im_opfail", "m_im_sm") && is.null(ctx$im_df))
           ctx$im_df <- tryCatch(slm_im_df(ctx), error = function(e) NULL)       # once, for the four IM slides
         r <- slm_build(k, ctx)
-        list(png = slm_png(r), w = r$w, h = r$h, grob = r$grob, points = r$points, rasterized = r$rasterized)
+        list(png = slm_png(r), w = r$w, h = r$h, grob = r$grob, points = r$points, rasterized = r$rasterized, cards = r$cards)
       }
     }, error = function(e) { failures <<- c(failures, paste0(label_of(k), ": ", conditionMessage(e))); NULL })
     if (!is.null(fig)) fig$label <- label_of(k)
@@ -256,6 +256,42 @@ wkd_shrink_group <- function(sl, sc, left, top, w, h, cw, ch) {
   scale_attr(".//*[local-name()='ln'][@w]", "w")
   for (a in c("lIns", "tIns", "rIns", "bIns")) scale_attr(paste0(".//*[local-name()='bodyPr'][@", a, "]"), a)
   scale_attr(".//*[local-name()='spcPts'][@val]", "val")
+  TRUE
+}
+
+# ---- native cards (editable deck) ---------------------------------------------------------------------------------------
+# The cards of an executive figure (spec from lqas_exec_cards()) as native PowerPoint shapes: ONE rectangle per card with its label, value and detail as text paragraphs inside it, and a thin
+# coloured bar at its left edge. Placed from the geometry of the chart (the cards row of the cowplot grid: heights `rel`, margins `margin_pt`, card i = x from i - 0.98 to i - 0.02 of the row,
+# y from 0.06 to 0.94), then scaled onto the slide like the rest of the figure (sc, left, top). Text sizes: ggplot mm x 72.27 / 25.4 points, times sc.
+wkd_xml_esc <- function(x) { x <- gsub("&", "&amp;", x, fixed = TRUE); x <- gsub("<", "&lt;", x, fixed = TRUE); gsub(">", "&gt;", x, fixed = TRUE) }
+wkd_add_native_cards <- function(sl, cs, cw, ch, sc, left, top) {
+  tree <- xml2::xml_find_first(sl, "/p:sld/p:cSld/p:spTree")
+  if (inherits(tree, "xml_missing")) stop("no shape tree in the slide")
+  ids <- suppressWarnings(as.numeric(xml2::xml_attr(xml2::xml_find_all(sl, "//*[local-name()='cNvPr']"), "id"))); nid <- max(c(1, ids), na.rm = TRUE)
+  n <- length(cs$label); rel <- cs$rel; m <- cs$margin_pt / 72.27
+  row_top <- ch * sum(rel[1]) / sum(rel); row_h <- ch * rel[2] / sum(rel)
+  inner_w <- cw - m[["left"]] - m[["right"]]; inner_h <- row_h - m[["top"]] - m[["bottom"]]; u <- inner_w / n
+  emu <- function(v) as.character(round(v * sc * 914400)); emu0 <- function(v) as.character(round(v * 914400))
+  pt <- function(mm) max(100, round(mm * 72.27 / 25.4 * sc * 100))
+  ns <- 'xmlns:p="http://schemas.openxmlformats.org/presentationml/2006/main" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main"'
+  run <- function(txt, mm, col, bold) sprintf('<a:r><a:rPr lang="en-US" sz="%d" b="%d" dirty="0"><a:solidFill><a:srgbClr val="%s"/></a:solidFill><a:latin typeface="Arial"/><a:cs typeface="Arial"/></a:rPr><a:t>%s</a:t></a:r>',
+                                              pt(mm), as.integer(bold), sub("^#", "", col), wkd_xml_esc(txt))
+  para <- function(txt, mm, col, bold, bef = 0) sprintf('<a:p><a:pPr algn="l"><a:lnSpc><a:spcPct val="95000"/></a:lnSpc><a:spcBef><a:spcPts val="%d"/></a:spcBef></a:pPr>%s</a:p>', as.integer(round(bef * sc * 100)), run(txt, mm, col, bold))
+  for (i in seq_len(n)) {
+    x0 <- m[["left"]] + (i - 1 + 0.02) * u; wd <- 0.96 * u
+    y0 <- row_top + m[["top"]] + 0.06 * inner_h; hh <- 0.88 * inner_h
+    subs <- strsplit(cs$sub[i], "\n", fixed = TRUE)[[1]]; if (!length(subs)) subs <- ""
+    body <- paste0(para(toupper(cs$label[i]), cs$size[["label"]], cs$colours[["muted"]], TRUE),
+                   para(cs$value[i], cs$size[["value"]], cs$colours[["navy"]], TRUE, bef = 1),
+                   paste(vapply(seq_along(subs), function(j) para(subs[j], cs$size[["sub"]], cs$colours[["text"]], FALSE, bef = if (j == 1) 1 else 0), character(1)), collapse = ""))
+    lins <- emu0(0.04 * u * sc)
+    card <- sprintf('<p:sp %s><p:nvSpPr><p:cNvPr id="%d" name="Card %d: %s"/><p:cNvSpPr/><p:nvPr/></p:nvSpPr><p:spPr><a:xfrm><a:off x="%s" y="%s"/><a:ext cx="%s" cy="%s"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom><a:solidFill><a:srgbClr val="FFFFFF"/></a:solidFill><a:ln w="9525"><a:solidFill><a:srgbClr val="E3E8E1"/></a:solidFill></a:ln></p:spPr><p:txBody><a:bodyPr wrap="square" lIns="%s" tIns="18288" rIns="45720" bIns="18288" rtlCol="0" anchor="ctr"><a:noAutofit/></a:bodyPr><a:lstStyle/>%s</p:txBody></p:sp>',
+                    ns, nid + 1, i, wkd_xml_esc(cs$label[i]), emu0(left + x0 * sc), emu0(top + y0 * sc), emu(wd), emu(hh), lins, body)
+    bar <- sprintf('<p:sp %s><p:nvSpPr><p:cNvPr id="%d" name="Card %d accent"/><p:cNvSpPr/><p:nvPr/></p:nvSpPr><p:spPr><a:xfrm><a:off x="%s" y="%s"/><a:ext cx="%s" cy="%s"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom><a:solidFill><a:srgbClr val="%s"/></a:solidFill><a:ln><a:noFill/></a:ln></p:spPr></p:sp>',
+                   ns, nid + 2, i, emu0(left + x0 * sc), emu0(top + y0 * sc), emu(0.012 * u), emu(hh), sub("^#", "", cs$col[i]))
+    nid <- nid + 2
+    xml2::xml_add_child(tree, xml2::read_xml(card)); xml2::xml_add_child(tree, xml2::read_xml(bar))
+  }
   TRUE
 }
 
@@ -295,7 +331,15 @@ wkd_assemble <- function(figs, out_file, template = WKD_TEMPLATE, box = WKD_BOX,
           pres <- officer::ph_with(pres, rvg::dml(ggobj = cowplot::ggdraw(fg$grob)), location = officer::ph_location(left = 0, top = 0, width = fg$w, height = fg$h))
           if (!wkd_shrink_group(pres$slide$get_slide(i)$get(), w / fg$w, box$left + (box$width - w) / 2, top_y, w, h, fg$w, fg$h))
             stop("the editable shapes were not found in the slide")
-          if (isTRUE(fg$rasterized > 0)) notes <- c(notes, sprintf("%s: the map is one picture inside the slide; text, bars, legends and axes are editable", lab))
+          # the cards as native shapes (one shape per card, its text inside it); if that fails the whole slide goes back to the picture
+          if (!is.null(fg$cards)) {
+            ok_c <- tryCatch(wkd_add_native_cards(pres$slide$get_slide(i)$get(), fg$cards, fg$w, fg$h, w / fg$w, box$left + (box$width - w) / 2, top_y), error = function(e) conditionMessage(e))
+            if (!isTRUE(ok_c)) {
+              for (nd in xml2::xml_find_all(pres$slide$get_slide(i)$get(), "/p:sld/p:cSld/p:spTree/p:grpSp")) xml2::xml_remove(nd)
+              stop(paste("native cards failed:", ok_c))
+            }
+          }
+          if (isTRUE(fg$rasterized > 0)) notes <- c(notes, sprintf("%s: each map is its own picture inside the slide (move, resize or replace it); text, bars, legends, axes and cards are editable", lab))
           TRUE },
                          error = function(e) { notes <<- c(notes, sprintf("%s: editable shapes failed (%s), picture used", lab, conditionMessage(e))); FALSE })
       }
