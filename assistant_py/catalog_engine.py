@@ -276,6 +276,12 @@ class Engine:
         full, _ = self.load(dataset)
         if ".date" in full.columns:
             res["data_as_of"] = full[".date"].max().strftime("%Y-%m-%d")
+        try:   # when the data file was written: data_as_of is the latest campaign date in it, not its age; catalogue_version is the catalogue's, not the data's
+            import datetime as _dt
+            if path and os.path.exists(str(path)):
+                res["data_file"] = {"name": os.path.basename(str(path)), "saved": _dt.datetime.fromtimestamp(os.path.getmtime(str(path))).strftime("%Y-%m-%d %H:%M")}
+        except Exception:
+            pass
         if m["kind"] == "table":
             t = self._eval(m["expr"], df, p, dataset)
             res["table"] = [{k: self._plain(v) for k, v in r.items()} for r in t.to_dict("records")]

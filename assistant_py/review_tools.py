@@ -72,10 +72,11 @@ CHARTS = {
     "09": ("09_im_social_mobilisation_vs_coverage", "IM awareness against coverage"),
     "10": ("10_support_groups_matrix", "support groups matrix"),
     "11": ("11_pending_admin_table", "the 'Admin data pending' table: rounds with districts pending, Due or Not due, bar = share of the round's districts still pending"),
+    "13": ("13_virus_timeline", "one provincial timeline per outbreak country (a file per country, 13_virus_timeline_<country>.png): dots = virus detections by onset date, lines = round starts by province and vaccine (bOPV, nOPV2, nOPV2 + bOPV), one panel per year; shown beside the scores, not scored"),
     "12": ("12_virus_detections_coverage", "virus detections in outbreak countries (cVDPV or wild, last 12 months of the virus file) and whether a round of the right vaccine followed in the district: covered by 2 or more rounds, by 1 round, not covered, district not found; shown beside the scores, not scored"),
 }
 CHART_ALIASES = {"pending": "11", "pending table": "11", "pending admin": "11", "admin data pending": "11", "ranking": "01", "trajectories": "02", "trend": "02", "pillar": "03", "heatmap": "04",
-                 "heat map": "04", "by round": "04", "data quality": "05", "lqas": "06", "lqas zoom": "07", "refusals": "08", "im": "09", "segments": "10", "support groups": "10", "virus": "12", "virus coverage": "12", "virus detections": "12", "polio virus": "12", "outbreak": "12"}
+                 "heat map": "04", "by round": "04", "data quality": "05", "lqas": "06", "lqas zoom": "07", "refusals": "08", "im": "09", "segments": "10", "support groups": "10", "provincial": "13", "timeline": "13", "virus timeline": "13", "by province": "13", "province timeline": "13", "virus": "12", "virus coverage": "12", "virus detections": "12", "polio virus": "12", "outbreak": "12"}
 
 MAX_ROWS = 60
 INPUT_FILES = ("AFRO_admin_data.rds", "AFRO_LQAS_data_c.rds", "Scope.rds", "AFRO_IM_data.rds")
@@ -406,6 +407,13 @@ class Review:
                 raise ReviewError("unknown chart %r: charts are %s" % (name, ", ".join("%s (%s)" % (k, v[1][:40]) for k, v in CHARTS.items())))
             cid = m[0]
         fs = self._chart_files(cid)
+        if fs and cid == "13":   # one image per outbreak country: the request has to name the country
+            norm = "_" + re.sub(r"[^a-z0-9]+", "_", str(name).lower()).strip("_") + "_"
+            slugs = {p.stem.replace("13_virus_timeline_", ""): (r, p) for r, p in fs}
+            hit = sorted((s for s in slugs if "_" + s + "_" in norm), key=len, reverse=True)
+            if not hit:
+                raise ReviewError("chart 13 is one provincial timeline per outbreak country: say the country (%s)" % ", ".join(sorted(slugs)))
+            fs = [slugs[hit[0]]]
         if not fs:
             raise ReviewError("chart %s (%s) is not in any review output yet: run job sia_chart with --chart=%s (single chart, about 30 seconds) or sia_review" % (cid, CHARTS[cid][1], cid))
         run = fs[0][0]
