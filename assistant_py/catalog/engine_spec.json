@@ -436,6 +436,18 @@
       "districts_reporting"
      ],
      "text": "A district that reported in several rounds is counted once: by response or by country the district counts do not add up to the total (the total is the distinct count). A record without a vaccinated figure is not a report."
+    },
+    {
+     "metrics": [
+      "children_vaccinated",
+      "doses_administered",
+      "coverage",
+      "share_districts_95",
+      "districts_reporting",
+      "rounds_list"
+     ],
+     "count": "int(df._total_rebuilt.sum())",
+     "text": "{n} record(s) in this selection (DR Congo and Mali, 2026) had the total vaccinated empty and carry age-group counts: the total was rebuilt as 0 doses + 1 or more doses, 0-59 months, the same rule as the SIA review. They are not pending."
     }
    ],
    "sources": [

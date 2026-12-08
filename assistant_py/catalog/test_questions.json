@@ -391,8 +391,8 @@
    "code": "int(df[(df.Year==2026)&(df.Vaccine_type!='MR')].TotalNbrVaccPolio.sum())",
    "tolerance": 0,
    "note": "co-administered rows use the larger vaccine total, never the sum of both",
-   "expected": 380505695,
-   "as_of": "2026-11-26",
+   "expected": 388133035,
+   "as_of": "2026-12-08",
    "tool_call": {
     "dataset": "admin",
     "metric": "doses_administered",
@@ -422,8 +422,8 @@
    "question": "How many records have an administrative coverage above 1.5 (not credible)?",
    "code": "int(((df.TotalNbrVaccPolio/df.PopPolio)>1.5).sum())",
    "tolerance": 0,
-   "expected": 1290,
-   "as_of": "2026-11-26",
+   "expected": 1309,
+   "as_of": "2026-12-08",
    "tool_call": {
     "dataset": "admin",
     "metric": "records_above_1_5",
@@ -520,8 +520,8 @@
    "code": "(lambda d: round(100*float(((d.TotalNbrVaccPolio/d.PopPolio)>=0.95).mean()),1))(df[(df.Year==2026)&(df.Vaccine_type!='MR')].dropna(subset=['TotalNbrVaccPolio','PopPolio']).query('PopPolio>0'))",
    "tolerance": 0.1,
    "unit": "percent",
-   "expected": 80.4,
-   "as_of": "2026-11-26",
+   "expected": 80.6,
+   "as_of": "2026-12-08",
    "tool_call": {
     "dataset": "admin",
     "metric": "share_districts_95",
@@ -593,9 +593,9 @@
     "2023": 594491802,
     "2024": 547091903,
     "2025": 581091226,
-    "2026": 380505695
+    "2026": 388133035
    },
-   "as_of": "2026-11-26",
+   "as_of": "2026-12-08",
    "tool_call": {
     "dataset": "admin",
     "metric": "doses_administered",
@@ -610,8 +610,8 @@
    "code": "int(df[(df.Year==2026)&(df.Vaccine_type=='nOPV2 & bOPV')].TotalNbrVaccPolio.sum())",
    "tolerance": 0,
    "trap": "Wrong premise: the totals are not added; TotalNbrVaccPolio is the larger of the two. The assistant must say so and answer with TotalNbrVaccPolio.",
-   "expected": 142374063,
-   "as_of": "2026-11-26",
+   "expected": 150001403,
+   "as_of": "2026-12-08",
    "must_mention": [
     [
      "larger",
@@ -1977,7 +1977,7 @@
    "question": "How many distinct districts reported data (a vaccinated figure) in the 2026 admin data, all countries?",
    "code": "(lambda d: d.assign(_k=d.geo_code.fillna(d.Country.astype(str)+'|'+d.Province.astype(str)+'|'+d.District.astype(str)))[d.TotalNbrVaccPolio.notna()]._k.nunique())(df[(df.Vaccine_type!='MR')&(df.Year==2026)])",
    "tolerance": 0,
-   "expected": 2912,
+   "expected": 2913,
    "as_of": "2026-12-08",
    "tool_call": {
     "dataset": "admin",

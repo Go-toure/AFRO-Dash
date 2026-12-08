@@ -27,7 +27,28 @@ DEPLOYED = os.path.exists(os.path.join(HERE, "catalog_engine.py"))      # True i
 DASH = ROOT if DEPLOYED else os.path.join(ROOT, "AFRO-Dash")           # where the dashboard's own input files are
 DATA_ROOT = os.environ.get("SIA_DATA_ROOT") or (None if DEPLOYED else ROOT)  # where the other data repositories are (never guessed when deployed)
 ADMIN_COLS = ["Ctry_Code", "Country", "Province", "District", "Year", "SIA_date", "SIAMTH", "Round_Add", "Response", "Vaccine_type", "PopPolio",
-              "TotalNbrVaccPolio", "CVPolio", "Tot_Vacc_nOPV2", "Total_Vacc_bOPV", "AFRO_block", "geo_code"]
+              "TotalNbrVaccPolio", "CVPolio", "Tot_Vacc_nOPV2", "Total_Vacc_bOPV", "AFRO_block", "geo_code", "Total_Nbr_0doseVaccPolio_0_59M", "Total_Nbr_1dose_Plus_vaccPolio_0_59M"]
+
+
+def fill_total_from_age_groups(df):
+    """Admin rows whose total vaccinated (TotalNbrVaccPolio) is empty but whose age-group counts are filled (DR Congo and Mali reported that way in 2026): the total is rebuilt as
+    0 doses + 1 or more doses, 0-59 months, the same rule as the SIA review (the reported totals follow it in 86% of the records that have both). The rows are flagged in
+    `_total_rebuilt` so that the answer can say how many."""
+    import numpy as np
+    import pandas as pd
+    c0, c1 = "Total_Nbr_0doseVaccPolio_0_59M", "Total_Nbr_1dose_Plus_vaccPolio_0_59M"
+    if "TotalNbrVaccPolio" not in df.columns or (c0 not in df.columns and c1 not in df.columns):
+        df["_total_rebuilt"] = False
+        return df
+    a0 = pd.to_numeric(df[c0], errors="coerce") if c0 in df.columns else pd.Series(np.nan, index=df.index)
+    a1 = pd.to_numeric(df[c1], errors="coerce") if c1 in df.columns else pd.Series(np.nan, index=df.index)
+    agt = a0.fillna(0) + a1.fillna(0)
+    agt[a0.isna() & a1.isna()] = np.nan
+    tv = pd.to_numeric(df["TotalNbrVaccPolio"], errors="coerce")
+    fill = tv.isna() & agt.notna()
+    df["TotalNbrVaccPolio"] = tv.where(~fill, agt)
+    df["_total_rebuilt"] = fill
+    return df.drop(columns=[c for c in (c0, c1) if c in df.columns])
 
 
 class EngineError(Exception):
@@ -104,7 +125,7 @@ class Engine:
             from settlement_tools import load_settlements
             df = load_settlements(os.path.dirname(p))
         elif kind == "admin":
-            cache = os.path.join(self.here, "state", "admin_subset.pkl")
+            cache = os.path.join(self.here, "state", "admin_subset_v2.pkl")
             if os.path.exists(cache) and os.path.getmtime(cache) > os.path.getmtime(p):
                 df = pd.read_pickle(cache)
             else:
@@ -113,6 +134,8 @@ class Engine:
                 df.to_pickle(cache)
         else:
             raise EngineError("unknown source kind " + kind)
+        if name == "admin":
+            df = fill_total_from_age_groups(df)
         dc = s.get("date_col")
         if dc and dc in df.columns:
             df[".date"] = pd.to_datetime(df[dc], errors="coerce")
