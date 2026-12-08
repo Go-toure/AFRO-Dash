@@ -2000,6 +2000,38 @@
     "year": 2026,
     "pick": "value"
    }
+  },
+  {
+   "id": "adm_dr_03",
+   "dataset": "admin",
+   "question": "What is the first record date of NIE-2026-01-SNID_bOPV-nOPV in the 2026 admin data (records dated 2025 for this campaign are outside 2026)?",
+   "code": "str(df[(df.Year==2026)&(df.Response=='NIE-2026-01-SNID_bOPV-nOPV')].SIA_date.min().date())",
+   "tolerance": 0,
+   "expected": "2026-03-07",
+   "as_of": "2026-12-08",
+   "tool_call": {
+    "dataset": "admin",
+    "metric": "first_date",
+    "year": 2026,
+    "filters": {
+     "response": "NIE-2026-01-SNID_bOPV-nOPV"
+    },
+    "pick": "value"
+   }
+  },
+  {
+   "id": "adm_dr_04",
+   "dataset": "admin",
+   "question": "How many admin records, all years, are dated in an earlier year than the year in their campaign code?",
+   "code": "int((pd.to_numeric(df.Response.astype(str).str.extract(r'-(20[0-9][0-9])')[0],errors='coerce')>df.SIA_date.dt.year).sum())",
+   "tolerance": 0,
+   "expected": 108,
+   "as_of": "2026-12-08",
+   "tool_call": {
+    "dataset": "admin",
+    "metric": "records_before_code_year",
+    "pick": "value"
+   }
   }
  ],
  "sources": {

@@ -334,6 +334,27 @@
      "expr": "df['.date'].max()",
      "kind": "date"
     },
+    "first_date": {
+     "unit": "date",
+     "def": "earliest SIA record date in the selection",
+     "formula": "min(SIA_date)",
+     "expr": "df['.date'].min()",
+     "kind": "date"
+    },
+    "code_year": {
+     "unit": "year",
+     "def": "year written in the campaign code (the Response name, e.g. 2026 in NIE-2026-01-SNID); several years are listed when the selection mixes them. It can differ from the year of the SIA dates: a campaign coded 2025 can have rounds in 2026",
+     "formula": "year in Response",
+     "expr": "' and '.join(sorted(set(df.Response.astype(str).str.extract(r'-(20[0-9][0-9])')[0].dropna())))",
+     "kind": "scalar"
+    },
+    "records_before_code_year": {
+     "unit": "records",
+     "def": "records dated in an earlier year than the year in their campaign code (a typing error in the year can cause it; the same district may also appear with the correct date)",
+     "formula": "count of rows with year(SIA_date) < year in Response",
+     "expr": "int((pd.to_numeric(df.Response.astype(str).str.extract(r'-(20[0-9][0-9])')[0], errors='coerce') > df['.date'].dt.year).sum())",
+     "kind": "scalar"
+    },
     "doses_administered": {
      "unit": "doses (vaccinations)",
      "def": "polio vaccinations recorded, adding ALL rounds and records (MR excluded; co-administered rows hold the larger of the two vaccine totals). The same child is counted once per round: this is the dashboard's 'Doses administered' tile, NOT the number of children vaccinated",
@@ -448,6 +469,21 @@
      ],
      "count": "int(df._total_rebuilt.sum())",
      "text": "{n} record(s) in this selection (DR Congo and Mali, 2026) had the total vaccinated empty and carry age-group counts: the total was rebuilt as 0 doses + 1 or more doses, 0-59 months, the same rule as the SIA review. They are not pending."
+    },
+    {
+     "metrics": [
+      "records",
+      "rounds",
+      "campaigns",
+      "children_vaccinated",
+      "doses_administered",
+      "districts_reporting",
+      "rounds_list",
+      "first_date",
+      "latest_date"
+     ],
+     "count": "int((pd.to_numeric(df.Response.str.extract(r'-(20[0-9][0-9])')[0], errors='coerce') > df['.date'].dt.year).sum())",
+     "text": "{n} record(s) in this selection are dated in an EARLIER year than the year in their campaign code, which a typing error in the year can cause: the same district may also appear with the correct date and the same figure. Say so and give the response and round; never present these as activity of that earlier year without checking the data."
     }
    ],
    "sources": [
