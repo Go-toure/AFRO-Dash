@@ -343,7 +343,7 @@ class Review:
             names = self._sheetnames(path)
             if "Data_as_of" in names:
                 kv = {r[0]: r[1] for r in self._grid(path, "Data_as_of")[1:] if len(r) > 1}
-                s.update({"admin_records_end": kv.get("Admin records end"), "lqas_results_end": kv.get("LQAS results end"), "period": kv.get("Period"), "inputs_when_built": kv.get("Admin file saved")})
+                s.update({"admin_records_end": kv.get("Admin records end"), "lqas_results_end": kv.get("LQAS results end"), "period": kv.get("Period"), "inputs_when_built": kv.get("Admin file saved"), "ops_newest_admin_file": kv.get("Newest admin file seen by the Operations Center")})
             elif "README" in names:
                 kv = {r[0]: r[1] for r in self._grid(path, "README")[1:] if len(r) > 1}
                 s.update({"period": kv.get("Period"), "lqas_results_end": _iso(kv.get("LQAS data end")),
