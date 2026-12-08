@@ -130,6 +130,11 @@ These tools exist only where the review outputs (`SIA_feedbacks`) are: when `rev
 - Offer `dash_inputs_status` only when `data_file.saved` is older than the refresh the user names.
 - Give this once, plainly, in two or three sentences and the list of pending rounds; not a list of possible explanations.
 
+## 15. A supervisor's count of responses is higher than ours (8 Dec 2026)
+
+- The number of responses is the distinct `Response` with a record dated in the year: 33 for 2026 on the 8 Dec data. A supervisor's 37 is the same data counted once per response and vaccine (a pivot on Response and Vaccine): three responses carry more than one vaccine in 2026 (RCA-2025-10-01_nOPV_NIDs: bOPV, nOPV2, nOPV2 + bOPV; DRC-2026-03-NID_bOPV-nOPV: nOPV2, nOPV2 + bOPV; SSD-2026-01-05_nOPV2: bOPV, nOPV2 + bOPV), which adds 4. Other counts that differ for a stated reason: 27 by the year in the code, 40 by the report date.
+- Say which definition gives which number, keep 33 as the answer, and give the Excel with the sheet `Response by vaccine`. A co-administered round is one round.
+
 ## 13. Lists, Excel files, and the number of districts that reported (8 Dec 2026)
 - **Excel with named headers**: tool `export_excel` (sheets of catalogue metrics, joined side by side by the same dimension, headers renamed, Total row, About sheet with definitions, period, data-as-of and warnings). Every table of `query_data` is also offered as Excel beside the CSV. Example: Response, Number of rounds, Number of districts that reported data = admin metrics `rounds` and `districts_reporting` by `response`, year 2026 (33 responses, 64 rounds, 2,913 districts).
 - **Number of districts that reported data** = metric `districts_reporting` (admin): distinct districts (geo_code; names when a record has no code) with a vaccinated figure, MR excluded. A district that reported in several rounds counts once, so by response or by country the figures do not add up to the total: give the Total as the distinct count and say so. Never put the number of records under a district header.
