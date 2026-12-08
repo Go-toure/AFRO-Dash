@@ -108,6 +108,19 @@ TIMELINE_TOOL = {"name": "make_polio_timeline", "description": "Draw the PROVINC
                      "serotype": {"type": "string", "enum": ["Type 1", "Type 2", "Type 3"]}, "provinces": {"type": "array", "items": {"type": "string"}}, "title": {"type": "string"}},
                      "required": ["country"]}}
 TOOLS.append(TIMELINE_TOOL)
+REVIEW_SHEET_TOOL = {"name": "review_sheet", "description": "Read ONE sheet of the SIA executive review (workbook SIA_review_results.xlsx, or the pending-only workbook, in SIA_feedbacks). Use it for: pending admin data (which rounds, Due / Not due, districts pending), data completeness of admin, IM and LQAS, rounds not conducted, campaign scores, country summary, Chart_by_round, indicators by round or period, LQAS by campaign, segments, decisions, standards. Call it with no `sheet` to list the sheets. Filters: country, campaign, round, period (Q3 2026), text, `filters` {column: value, or '>=14' for numbers}, `columns`, sort_by, descending, limit; export=true offers the filtered sheet as a one-sheet Excel download. The figures are the review's own (one definition, in the review script): never recompute them. Every answer carries `source`: when it was built, the end of the admin and LQAS data, and a warning when the dashboard inputs are newer than the workbook: ALWAYS give the build date and the data end date with the figures, and when there is a warning or the user asks for the position TODAY, offer to rebuild: run_job sia_pending (pending admin data, completeness, not-conducted rounds; about 30 seconds) or sia_review (the whole review). Sheets with district names are for the owner's page only.",
+                     "input_schema": {"type": "object", "properties": {
+                         "sheet": {"type": "string"}, "country": {"type": "string"}, "campaign": {"type": "string"}, "round": {"type": "string"}, "period": {"type": "string"}, "text": {"type": "string"},
+                         "filters": {"type": "object"}, "columns": {"type": "array", "items": {"type": "string"}}, "sort_by": {"type": "string"}, "descending": {"type": "boolean"},
+                         "limit": {"type": "integer"}, "export": {"type": "boolean"}}}}
+REVIEW_CHART_TOOL = {"name": "review_chart", "description": "Show ONE chart of the SIA executive review (an image shown to the user after your reply, also offered as a download): 01 ranking, 02 trajectories, 03 indicators by period, 04 heat map (by country and by round), 05 data quality, 06 LQAS passed (all), 07 LQAS passed (zoom), 08 refusals, 09 IM awareness vs coverage, 10 support groups, 11 'Admin data pending' table (a bar = the share of the round's districts still pending, a full bar = nothing received yet). `chart` is the number or a name ('pending', 'ranking', 'heatmap by round'); call it with no `chart` to list them. It serves the newest copy and says when it was built: say that date. For a chart built from the CURRENT inputs: run_job sia_chart with the flag --chart=NN (single chart, about 30 seconds; add --from= --to= for another period), or run_job sia_pending for the pending table; the chat asks first when the inputs are old.",
+                     "input_schema": {"type": "object", "properties": {"chart": {"type": "string"}}}}
+REVIEW_STANDARDS_TOOL = {"name": "review_standards", "description": "The standards behind the review scores (coverage 95%, IM districts 90%, LQAS 80%, timely reporting 14 days, bands 40/55/75, pending admin Due after 14 days...) with the status of each: working default, or confirmed by the technical team (who, when, which document). Use it when asked what the standards are, whether they are official or confirmed, or why a country scores as it does. Never call a standard official unless its status is confirmed. Give `key` or a word of its label for one standard.",
+                         "input_schema": {"type": "object", "properties": {"key": {"type": "string"}}}}
+TOOLS += [REVIEW_SHEET_TOOL, REVIEW_CHART_TOOL, REVIEW_STANDARDS_TOOL]
+REVIEW_PROMPT = "\n\n" + "For the SIA executive review (pending admin data and Due / Not due, data completeness of admin, IM and LQAS, rounds not conducted, campaign scores, the country summary, LQAS by campaign, any sheet or chart of the review) call review_sheet or review_chart: they read the review's own outputs, never recompute those figures. Give the build date and the end of the data with the figures; when the result warns that the inputs are newer, or the user asks for today's position, offer to rebuild (run_job sia_pending, sia_chart or sia_review). The scores rest on standards that may be working defaults: call review_standards when asked what the standards are or whether they are official, and never call a working default official. "
+REVIEW_TOOL_NAMES = ("review_sheet", "review_chart", "review_standards")
+DISTRICT_SHEETS = {"Pending_admin_districts", "Pending_name_matches", "District_flags", "IM_awareness_vs_coverage"}   # district names: the owner's page only
 SP_FLAGS = ("--sharepoint-push", "--upload-only", "--force-upload")
 CONFIRM_JOBS = {"refresh_dash_inputs", "push_dash_inputs"}          # download from SharePoint and push to GitHub: asked first, every time
 import re as _re
@@ -122,7 +135,7 @@ def wants_editable(text):
     return bool(_EDIT_YES.search(t)) and not _EDIT_NO.search(t)
 
 
-FRESH_JOBS = {"weekly_deck", "dash_analysis", "sia_review"}         # built on the dashboard inputs: their age is checked first
+FRESH_JOBS = {"weekly_deck", "dash_analysis", "sia_review", "sia_pending", "sia_chart"}         # built on the dashboard inputs: their age is checked first
 FRESH_HOURS = float(os.environ.get("SIA_FRESH_HOURS", "24"))        # inputs older than this make the agent ask before building
 JOB_TOOLS = [
     {"name": "run_job", "description": "Run a pipeline job of the owner's computer through the job runner and return its result: the weekly technical slides (weekly_deck: a PowerPoint the user can download), refresh of the scope, LQAS, IM, Form A, preparedness, team supervision, vaccine accountability, social mobilization, AFP data, admin checks, backups, maps. The jobs download and rebuild LOCAL files and never publish to SharePoint by default. Pass `flags` only from the job's allowed flags (for example --months=12, --countries=NIGERIA,CHAD for weekly_deck). A SharePoint upload (--sharepoint-push, --upload-only, --force-upload) needs `user_confirmed_sharepoint=true`, which you may set ONLY when the user's own latest message explicitly asked for that upload. refresh_dash_inputs and push_dash_inputs download from SharePoint and PUSH to GitHub: the first call returns needs_confirmation; ask the user to confirm in plain words, then call again with user_confirmed_refresh=true only after their own yes. weekly_deck, dash_analysis and sia_review work on the dashboard inputs: when those are older than the limit the first call returns needs_decision with their age; ask the user whether to refresh first (refresh_dash_inputs) or build with the current data, and for the second answer call again with data_freshness_ack=true. Long jobs take minutes: the call waits up to `wait_seconds` (default 300); if the job is still running it returns its id and you tell the user, who can ask for the status later.",
@@ -269,6 +282,10 @@ class Assistant:
                     t["input_schema"]["properties"]["job"]["enum"] = jobs
                     t["description"] += " Jobs: " + "; ".join("%s = %s [flags: %s]" % (k, v["what"], " ".join(v["flags"]) or "none") for k, v in self.jobs.JOBS.items()) + "; chains (no flags): " + "; ".join("%s = %s" % (k, ", ".join(v)) for k, v in self.jobs.CHAINS.items())
                 self.tools.append(t)
+        if self._review_feed().exists():
+            self.system += REVIEW_PROMPT
+        else:                                  # an installation without the review outputs (for example the deployed dashboard assistant) has no review tools
+            self.tools = [t for t in self.tools if t["name"] not in REVIEW_TOOL_NAMES]
         if client is None:
             if not load_key():
                 raise SystemExit("ANTHROPIC_API_KEY not found: set the environment variable, or put ANTHROPIC_API_KEY=... in the .env file of this project (chat_app/.env, or .env next to app.py)")
@@ -326,6 +343,12 @@ class Assistant:
                 out = dict(info, chart_created=True, warnings=["Dots are placed on the ONSET date of each detection (the most recent weeks are incomplete); every virus type and source (AFP, contacts, environmental) is drawn.",
                                                               "Lines are the start dates of the rounds in the admin data (any district of the province); the admin data may end before the last detection.",
                                                               "Province names are drawn as written in each source: a spelling variant of the same province can appear as two rows."])
+            elif name == "review_sheet":
+                out = self._review_sheet(args)
+            elif name == "review_chart":
+                out = self._review_chart(args)
+            elif name == "review_standards":
+                out = self._review_standards(args)
             elif name == "find_settlement":
                 out = self._find_settlement(args)
             elif name == "make_footprint_map":
@@ -364,6 +387,60 @@ class Assistant:
             res["downloadable"] = "the full table is offered to the user as a CSV download"
         except Exception:
             pass
+
+    # ----- the SIA executive review: sheets, charts, standards -----
+    def _review_feed(self):
+        docs = self.jobs.DOCS if self.jobs else pathlib.Path(self.engine.data_root).parent
+        return pathlib.Path(os.environ.get("SIA_FEEDBACKS_DIR") or (docs / "SIA_feedbacks"))
+
+    def _review(self):
+        import tempfile
+        from review_tools import Review
+        if getattr(self, "_rv", None) is None:
+            feed = self._review_feed()
+            self._rv = Review(feed, inputs=pathlib.Path(self.engine.dash) / "input", work_dir=tempfile.mkdtemp(prefix="sia_review_"))
+        return self._rv
+
+    def _review_sheet(self, a):
+        from review_tools import ReviewError
+        try:
+            rv = self._review()
+            if not a.get("sheet"):
+                return {"sheets": rv.sheet_list(), "hint": "call again with sheet=<name>; the pending sheets come from the newest pending or full run"}
+            if a["sheet"] in DISTRICT_SHEETS and not self.jobs:
+                return {"error": "%s lists districts: it is available on the owner's page only. The counts by round are in Pending_admin_data, Pending_admin_slide and Data_completeness." % a["sheet"]}
+            out = rv.read(a["sheet"], country=a.get("country"), campaign=a.get("campaign"), round=a.get("round"), period=a.get("period"), text=a.get("text"), filters=a.get("filters"),
+                          columns=a.get("columns"), sort_by=a.get("sort_by"), descending=a.get("descending", False), limit=a.get("limit"), export=bool(a.get("export")))
+            ep = out.pop("export_path", None)
+            if ep:
+                self.files.append((ep, os.path.basename(ep)))
+                out["downloadable"] = "the filtered sheet is offered to the user as an Excel download"
+            return out
+        except ReviewError as e:
+            return {"error": str(e)}
+
+    def _review_chart(self, a):
+        from review_tools import ReviewError
+        try:
+            rv = self._review()
+            if not a.get("chart"):
+                return {"charts": rv.chart_list()}
+            fs, info = rv.chart(a["chart"])
+            for run, p in fs[:3]:
+                self.images.append(p.read_bytes())
+                self.files.append((str(p), p.name))
+            info["chart_created"] = True
+            info["downloadable"] = "the chart is shown under the answer and offered as a download"
+            return info
+        except ReviewError as e:
+            return {"error": str(e)}
+
+    def _review_standards(self, a):
+        from review_tools import Standards, ReviewError
+        try:
+            return Standards().show(a.get("key"))
+        except ReviewError as e:
+            return {"error": str(e)}
 
     # ----- footprint map of settlement routes -----
     def _footprint(self, a):
@@ -469,6 +546,10 @@ class Assistant:
             if folder.exists():
                 for p in sorted(folder.glob("*")):
                     if p.is_file() and p.suffix.lower() in (".xlsx", ".pptx", ".html", ".md", ".png", ".docx") and (t0 is None or p.stat().st_mtime >= t0 - 2):
+                        self.files.append((str(p), p.name)); files.append(p.name)
+            if jd.get("charts") and folder.exists() and (folder / "charts").exists():     # single-chart jobs: the PNG of the chart(s) made
+                for p in sorted((folder / "charts").glob("*.png")):
+                    if t0 is None or p.stat().st_mtime >= t0 - 2:
                         self.files.append((str(p), p.name)); files.append(p.name)
         if files:
             out["files_ready_to_download"] = files
