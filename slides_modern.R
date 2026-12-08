@@ -188,15 +188,33 @@ slm_grob_points <- function(g) {
 # are drawn once, alone, into a transparent PNG at the size of the figure and put back as ONE picture on top of the rest; everything else (text, bars, legends, axes, cards) stays
 # vector. The picture lies exactly where the shapes were, so the figure looks the same as when it is printed whole.
 slm_grob_children <- function(g) if (inherits(g, "gtable")) g$grobs else if (inherits(g, "gTree")) as.list(g$children) else list()
-slm_walk <- function(g, limit, keep_heavy) {
+# The order in which the children of a container are DRAWN (a gtable draws by layout z, a gTree by its child order)
+slm_draw_order <- function(g) {
+  n <- length(slm_grob_children(g))
+  if (inherits(g, "gtable") && n > 0 && !is.null(g$layout$z) && length(g$layout$z) == n) order(g$layout$z) else seq_len(n)
+}
+# Splits a chart into what stays vector and what becomes ONE picture, keeping the stacking order:
+#   "heavy" = the heavy branches only (the district outlines, they go into the picture)
+#   "below" = the light branches drawn BEFORE the last heavy branch of their container (drawn under the picture)
+#   "above" = the light branches drawn AFTER the last heavy branch (drawn over the picture: e.g. Western Sahara in dark grey, which the maps add as the last layer;
+#             before, it was drawn under the picture and the Africa background of the picture hid it)
+slm_walk <- function(g, limit, mode) {
+  if (isTRUE(mode)) mode <- "heavy" else if (identical(mode, FALSE)) mode <- "below"
   p <- slm_grob_points(g); kids <- slm_grob_children(g)
-  if (p <= limit) return(if (keep_heavy) grid::nullGrob() else g)                    # a light branch
-  if (length(kids) && any(vapply(kids, slm_grob_points, numeric(1)) > limit)) {      # a container with heavy branches inside: look inside
-    if (inherits(g, "gtable")) g$grobs <- lapply(g$grobs, slm_walk, limit, keep_heavy)
-    else g <- grid::setChildren(g, do.call(grid::gList, lapply(as.list(g$children), slm_walk, limit, keep_heavy)))
-    return(g)
-  }
-  if (keep_heavy) g else grid::nullGrob()                                            # a heavy branch
+  if (p <= limit) return(if (mode == "below") g else grid::nullGrob())                # a light branch (its place is decided by its container)
+  kp <- if (length(kids)) vapply(kids, slm_grob_points, numeric(1)) else numeric(0)
+  if (!length(kids) || !any(kp > limit)) return(if (mode == "heavy") g else grid::nullGrob())   # a heavy branch with nothing lighter inside
+  ord <- slm_draw_order(g); pos <- match(seq_along(kids), ord)                            # pos[i] = drawing rank of child i
+  last <- max(pos[kp > limit])
+  new <- lapply(seq_along(kids), function(i) {
+    k <- kids[[i]]
+    if (mode == "heavy")  return(if (kp[i] > limit) slm_walk(k, limit, "heavy") else grid::nullGrob())
+    if (mode == "below")  return(if (pos[i] <= last) slm_walk(k, limit, "below") else grid::nullGrob())
+    if (pos[i] > last) k else if (kp[i] > limit) slm_walk(k, limit, "above") else grid::nullGrob()     # "above"
+  })
+  if (inherits(g, "gtable")) g$grobs <- new
+  else { names(new) <- names(g$children); g <- grid::setChildren(g, do.call(grid::gList, new)) }
+  g
 }
 slm_grob <- function(plot, w = NULL, h = NULL, dpi = 200, limit = 3000) {
   g <- tryCatch(if (inherits(plot, "patchwork")) patchwork::patchworkGrob(plot) else ggplot2::ggplotGrob(plot), error = function(e) NULL)
@@ -205,7 +223,7 @@ slm_grob <- function(plot, w = NULL, h = NULL, dpi = 200, limit = 3000) {
   if (pts <= limit) return(list(grob = g, points = pts, rasterized = 0))
   if (is.null(w) || is.null(h) || !requireNamespace("png", quietly = TRUE)) return(list(grob = g, points = pts, rasterized = 0))
   tryCatch({
-    heavy <- slm_walk(g, limit, TRUE); light <- slm_walk(g, limit, FALSE)
+    heavy <- slm_walk(g, limit, "heavy"); below <- slm_walk(g, limit, "below"); above <- slm_walk(g, limit, "above")
     f <- tempfile(fileext = ".png")
     if (requireNamespace("ragg", quietly = TRUE)) ragg::agg_png(f, width = w, height = h, units = "in", res = dpi, background = "transparent")
     else grDevices::png(f, width = w, height = h, units = "in", res = dpi, bg = "transparent")
@@ -213,8 +231,10 @@ slm_grob <- function(plot, w = NULL, h = NULL, dpi = 200, limit = 3000) {
     grDevices::dev.off()
     if (!isTRUE(ok)) stop(conditionMessage(ok))
     img <- png::readPNG(f)
-    list(grob = grid::grobTree(light, grid::rasterGrob(img, x = 0.5, y = 0.5, width = grid::unit(1, "npc"), height = grid::unit(1, "npc"), interpolate = TRUE)),
-         points = slm_grob_points(light), rasterized = pts - slm_grob_points(light))
+    vec <- slm_grob_points(below) + slm_grob_points(above)
+    below$name <- "slm_below"; above$name <- "slm_above"       # two copies of the same chart must not share a name (a gTree keeps one child per name)
+    list(grob = grid::grobTree(below, grid::rasterGrob(img, x = 0.5, y = 0.5, width = grid::unit(1, "npc"), height = grid::unit(1, "npc"), interpolate = TRUE), above),
+         points = vec, rasterized = pts - vec)
   }, error = function(e) list(grob = g, points = pts, rasterized = 0))
 }
 

@@ -81,10 +81,15 @@ wkd_scope_fill_months <- function(mp, window = NULL) {
   if (!length(lay)) return(mp)
   g <- sf::st_geometry(lay[[1]]$data); bb <- sf::st_bbox(g)
   old <- Sys.getlocale("LC_TIME"); Sys.setlocale("LC_TIME", "C"); on.exit(Sys.setlocale("LC_TIME", old), add = TRUE)
-  blank <- function(d) ggplot2::ggplot() +
-    ggplot2::geom_sf(data = lay[[1]]$data, fill = "grey95", colour = "grey60", linewidth = 0.3, inherit.aes = FALSE) +
-    ggplot2::annotate("text", x = mean(unname(bb[c("xmin", "xmax")])), y = mean(unname(bb[c("ymin", "ymax")])), label = "No campaign", colour = "#4F5F67", fontface = "italic", size = tsz(4.2)) +
-    ggplot2::coord_sf(datum = NA) + ggplot2::labs(title = format(d, "%b %Y")) + mp[[1]]$theme
+  blank <- function(d) {
+    b <- ggplot2::ggplot() +
+      ggplot2::geom_sf(data = lay[[1]]$data, fill = "grey95", colour = "grey60", linewidth = 0.3, inherit.aes = FALSE) +
+      ggplot2::annotate("text", x = mean(unname(bb[c("xmin", "xmax")])), y = mean(unname(bb[c("ymin", "ymax")])), label = "No campaign", colour = "#4F5F67", fontface = "italic", size = tsz(4.2)) +
+      ggplot2::coord_sf(datum = NA) + ggplot2::labs(title = format(d, "%b %Y")) + mp[[1]]$theme
+    # Western Sahara (disputed area) in dark grey on the empty months too, like on every other map
+    if (exists("add_disputed_area", mode = "function")) b <- tryCatch(add_disputed_area(b), error = function(e) b)
+    b
+  }
   lapply(seq_along(allm), function(i) { j <- match(allm[i], dts); if (is.na(j)) blank(allm[i]) else mp[[j]] })
 }
 # The takeaway under the scope maps: in how many months of the window there was a campaign (the other months are drawn empty).
