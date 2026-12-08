@@ -354,6 +354,20 @@
      "formula": "distinct (Country, Response, Round_Add, Vaccine_type), MR excluded",
      "expr": "len(df[df.Vaccine_type!='MR'][['Country','Response','Round_Add','Vaccine_type']].drop_duplicates())",
      "kind": "scalar"
+    },
+    "districts_reporting": {
+     "unit": "districts",
+     "def": "districts that reported data: distinct districts (the geographic code geo_code; the country, province and district names when a record has no code) with at least one admin record that carries a vaccinated figure, MR excluded. A district that reported in several rounds is counted ONCE, so by response or by country the numbers are not additive and the total is the distinct count",
+     "formula": "distinct district key among records with TotalNbrVaccPolio not null, MR excluded",
+     "expr": "(lambda d: d.assign(_k=d.geo_code.fillna(d.Country.astype(str)+'|'+d.Province.astype(str)+'|'+d.District.astype(str)))[d.TotalNbrVaccPolio.notna()]._k.nunique())(df[df.Vaccine_type!='MR'])",
+     "kind": "scalar"
+    },
+    "rounds_list": {
+     "unit": "rounds",
+     "def": "one row per campaign round (country, response, round): first and last date, vaccine type(s), districts that reported data (with a vaccinated figure) and records. MR excluded. Use it for 'the list of responses and rounds'",
+     "formula": "group by (Country, Response, Round_Add)",
+     "expr": "(lambda d: d.assign(_k=d.geo_code.fillna(d.Country.astype(str)+'|'+d.Province.astype(str)+'|'+d.District.astype(str)), _ok=d.TotalNbrVaccPolio.notna()).assign(_kk=lambda x: x._k.where(x._ok)).groupby(['Country','Response','Round_Add']).agg(first_date=('.date','min'), last_date=('.date','max'), vaccine=('Vaccine_type', lambda s: ' + '.join(sorted(set(s.astype(str))))), districts=('_kk','nunique'), records=('_k','size')).reset_index().assign(first_date=lambda x: x.first_date.dt.strftime('%Y-%m-%d'), last_date=lambda x: x.last_date.dt.strftime('%Y-%m-%d')).rename(columns={'Round_Add':'Round','first_date':'First date','last_date':'Last date','vaccine':'Vaccine type','districts':'Districts that reported data','records':'Records'}).sort_values(['First date','Country','Response','Round']))(df[df.Vaccine_type!='MR'])",
+     "kind": "table"
     }
    },
    "warnings": [
@@ -416,6 +430,12 @@
       "campaigns"
      ],
      "text": "This counts campaign NAMES; a campaign has several rounds (metric rounds)."
+    },
+    {
+     "metrics": [
+      "districts_reporting"
+     ],
+     "text": "A district that reported in several rounds is counted once: by response or by country the district counts do not add up to the total (the total is the distinct count). A record without a vaccinated figure is not a report."
     }
    ],
    "sources": [

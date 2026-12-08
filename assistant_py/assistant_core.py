@@ -118,6 +118,53 @@ REVIEW_CHART_TOOL = {"name": "review_chart", "description": "Show ONE chart of t
 REVIEW_STANDARDS_TOOL = {"name": "review_standards", "description": "The standards behind the review scores (coverage 95%, IM districts 90%, LQAS 80%, timely reporting 14 days, bands 40/55/75, pending admin Due after 14 days...) with the status of each: working default, or confirmed by the technical team (who, when, which document). Use it when asked what the standards are, whether they are official or confirmed, or why a country scores as it does. Never call a standard official unless its status is confirmed. Give `key` or a word of its label for one standard.",
                          "input_schema": {"type": "object", "properties": {"key": {"type": "string"}}}}
 TOOLS += [REVIEW_SHEET_TOOL, REVIEW_CHART_TOOL, REVIEW_STANDARDS_TOOL]
+EXPORT_EXCEL_TOOL = {"name": "export_excel", "description": "Write ONE Excel workbook (a download under your answer) with one or several tables of catalogue metrics and the column headers the user asks for. Each sheet: `dataset`; `metrics` = one or several metrics grouped by the SAME dimension `by` and joined side by side (for example admin rounds and districts_reporting by response), or ONE table metric (admin rounds_list = every round with its dates, vaccine and districts that reported; polio_viruses detections_by_coverage ...); the usual filters (country, year, vaccine, months, filters). `headers` renames the columns: {group: 'Response', rounds: 'Number of rounds', districts_reporting: 'Number of districts that reported data', n: 'Records'}; the key n adds the number of records, left out otherwise. total=true (default) adds a Total row with the overall value of each metric (a distinct count for a metric that is not additive, such as districts). An About sheet holds the definitions, period, data-as-of date and the warnings. Use it for 'export in Excel', 'list of responses and rounds', 'a table with these headers'. Never invent a column: if no metric gives it, say so and offer the nearest one.",
+                     "input_schema": {"type": "object", "properties": {"title": {"type": "string"}, "sheets": {"type": "array", "items": {"type": "object", "properties": {
+                         "name": {"type": "string"}, "dataset": {"type": "string"}, "metrics": {"type": "array", "items": {"type": "string"}}, "by": {"type": "string"},
+                         "headers": {"type": "object"}, "total": {"type": "boolean"}, "sort": {"type": "string", "description": "group (alphabetical) or value (largest first); default the order of the result"},
+                         **FILTER_PROPS, "filters": {"type": "object"}, "months": {"type": "array", "items": {"type": "string"}}}, "required": ["dataset", "metrics"]}}}, "required": ["sheets"]}}
+TOOLS.append(EXPORT_EXCEL_TOOL)
+
+
+def write_xlsx(path, sheets, about):
+    """sheets = [(name, columns, rows as lists)], about = [(label, text)]: a formatted workbook with an About sheet."""
+    import openpyxl
+    from openpyxl.styles import Font, PatternFill, Alignment
+    from openpyxl.utils import get_column_letter
+    wb = openpyxl.Workbook()
+    wb.remove(wb.active)
+    used = set()
+    for name, cols, rows in sheets:
+        nm = re.sub(r"[\\/*?:\[\]]", " ", str(name))[:31] or "Sheet"
+        base, k = nm, 2
+        while nm in used:
+            nm = (base[:28] + "_%d" % k); k += 1
+        used.add(nm)
+        ws = wb.create_sheet(nm)
+        ws.append(list(cols))
+        for c in ws[1]:
+            c.font, c.fill, c.alignment = Font(name="Arial", bold=True, color="FFFFFF"), PatternFill("solid", fgColor="14454F"), Alignment(wrap_text=True, vertical="center")
+        for r in rows:
+            ws.append(list(r))
+        if rows and str(rows[-1][0]) == "Total":
+            for c in ws[ws.max_row]:
+                c.font = Font(name="Arial", bold=True)
+        ws.freeze_panes = "A2"
+        ws.auto_filter.ref = "A1:%s%d" % (get_column_letter(len(cols)), max(1, ws.max_row))
+        for i, c in enumerate(cols, 1):
+            w = max([len(str(c))] + [len(str(r[i - 1])) if i - 1 < len(r) and r[i - 1] is not None else 0 for r in rows[:300]])
+            ws.column_dimensions[get_column_letter(i)].width = min(60, max(10, w + 2))
+    ab = wb.create_sheet("About")
+    for k, v in about:
+        ab.append([str(k), str(v)])
+    ab.column_dimensions["A"].width = 24
+    ab.column_dimensions["B"].width = 120
+    for row in ab.iter_rows():
+        for c in row:
+            c.alignment = Alignment(wrap_text=True, vertical="top")
+    wb.save(path)
+
+
 REVIEW_PROMPT = "\n\n" + "For the SIA executive review (pending admin data and Due / Not due, data completeness of admin, IM and LQAS, rounds not conducted, campaign scores, the country summary, LQAS by campaign, any sheet or chart of the review) call review_sheet or review_chart: they read the review's own outputs, never recompute those figures. Give the build date and the end of the data with the figures; when the result warns that the inputs are newer, or the user asks for today's position, offer to rebuild (run_job sia_pending, sia_chart or sia_review). The scores rest on standards that may be working defaults: call review_standards when asked what the standards are or whether they are official, and never call a working default official. "
 REVIEW_TOOL_NAMES = ("review_sheet", "review_chart", "review_standards")
 DISTRICT_SHEETS = {"Pending_admin_districts", "Pending_name_matches", "District_flags", "IM_awareness_vs_coverage"}   # district names: the owner's page only
@@ -178,7 +225,7 @@ def system_prompt(here=HERE, engine=None):
             ""
             "For the last, latest or most recent round or campaign use latest_round=true and name the campaign and round the result reports; never choose a round by its label and never group by round to find the latest. "
             "For a question about ONE settlement, village or health facility (what happened there, how many missed children, why, when, where) call find_settlement with the name and the country; if it returns several candidates, list them and ask which one, then call again with pick; add map=true when a map is asked. State that the settlement files hold only routes that found missed children (no coverage rate per settlement) and the routes left out. For totals over many places use query_data on the dataset settlement. "
-            "Every table, chart, map, slide deck or file you produce is offered to the user as a download link under your answer: say so briefly, never invent a link or a file path. For a settlement map, a footprint map, routes on a map, a zoom on a settlement (for example 300 m) or the routes of the last round of a country call make_footprint_map (the user can download the image); a district-shaded map of any metric is make_map. For LQAS performance by district use metric district_performance_class (a class per district) with make_map and latest_round=true. When the user asks to run, refresh or update data, or to return the weekly technical (SIA weekly) slides, call run_job: weekly_deck builds the weekly technical slides (PowerPoint, 10 slides) the user downloads; add the flag --editable whenever the user wants slides they can edit, in ANY wording or language (for example 'weekly deck editable', 'editable weekly slides', 'deck modifiable / éditable', 'I want to modify / change / touch up the slides', 'native shapes, not pictures', 'for the supervisor to edit'): the charts, bars, legends, cards and text become native PowerPoint shapes, each MAP stays one picture inside its slide (too many drawing points), and without the R packages rvg and cowplot the deck silently falls back to pictures; after an editable run ALWAYS read the NOTES line of the job log to the user: which slides are editable, which stayed pictures, and whether rvg and cowplot were missing (then tell them to run install.packages(c('rvg','cowplot')) in R and ask again); a plain 'weekly deck' without such words is built as pictures; dash_analysis produces ANY analysis of the AFRO dashboard with any filters (flags --analyses=<keys, comma separated> with keys scope, m_admin_vacc, m_admin_cov, m_lqas_exec, m_reasons, m_im_cards, m_im_cv95, m_im_opfail, m_im_sm, admin, missed, coverage, district_perf, lqas_maps, reasons, unresolved, im_overview, im_reasons, im_priority, or all; --months=N or --years=2025,2026; --block=; --countries=; --provinces=; --districts=): it returns a PowerPoint and one PNG per chart or map; 'refresh / update the dashboard inputs', 'get the Admin, LQAS and IM data from SharePoint and update the dash input', 'update the scope data' = run_job refresh_dash_inputs (downloads lookup, GPEI scopes, Admin, LQAS and IM files from SharePoint exactly as the refresh_dash_inputs folder does, rebuilds scope_.csv, the .rds inputs and shapefiles, then updates the assistant's own copies). The job dash_inputs only rebuilds from the files already on the computer and downloads nothing: use it only when the user asks for a rebuild without new data, and never present it as a refresh from SharePoint; refresh_dash_inputs ends by committing and pushing the refreshed AFRO-Dash input files to GitHub (only those files; the job push_dash_inputs does the same on its own when the user asks to push the inputs): tell the user whether the push happened; LQAS, IM, Form A, preparedness, team supervision, vaccine accountability, social mobilization, AFP, admin checks and backups are jobs too; refresh_all_data runs them all; sia_review rebuilds the SIA executive review (Chart_by_round table and chart, campaign scores, deck, narrative) from the admin, LQAS, IM and scope data. Refresh jobs rebuild local files and never upload to SharePoint unless the user's own message explicitly asks for the upload; report the job status and what it produced. "
+            "Every table, chart, map, slide deck or file you produce is offered to the user as a download link under your answer (a table as CSV and Excel): say so briefly, never invent a link or a file path. When the user wants an Excel file, a list or a table with named headers (for example Response, number of rounds, number of districts that reported data) call export_excel: it joins metrics of the same dimension side by side, renames the headers, adds a Total row; never put a number under a header that no metric gives, say so instead. For a settlement map, a footprint map, routes on a map, a zoom on a settlement (for example 300 m) or the routes of the last round of a country call make_footprint_map (the user can download the image); a district-shaded map of any metric is make_map. For LQAS performance by district use metric district_performance_class (a class per district) with make_map and latest_round=true. When the user asks to run, refresh or update data, or to return the weekly technical (SIA weekly) slides, call run_job: weekly_deck builds the weekly technical slides (PowerPoint, 10 slides) the user downloads; add the flag --editable whenever the user wants slides they can edit, in ANY wording or language (for example 'weekly deck editable', 'editable weekly slides', 'deck modifiable / éditable', 'I want to modify / change / touch up the slides', 'native shapes, not pictures', 'for the supervisor to edit'): the charts, bars, legends, cards and text become native PowerPoint shapes, each MAP stays one picture inside its slide (too many drawing points), and without the R packages rvg and cowplot the deck silently falls back to pictures; after an editable run ALWAYS read the NOTES line of the job log to the user: which slides are editable, which stayed pictures, and whether rvg and cowplot were missing (then tell them to run install.packages(c('rvg','cowplot')) in R and ask again); a plain 'weekly deck' without such words is built as pictures; dash_analysis produces ANY analysis of the AFRO dashboard with any filters (flags --analyses=<keys, comma separated> with keys scope, m_admin_vacc, m_admin_cov, m_lqas_exec, m_reasons, m_im_cards, m_im_cv95, m_im_opfail, m_im_sm, admin, missed, coverage, district_perf, lqas_maps, reasons, unresolved, im_overview, im_reasons, im_priority, or all; --months=N or --years=2025,2026; --block=; --countries=; --provinces=; --districts=): it returns a PowerPoint and one PNG per chart or map; 'refresh / update the dashboard inputs', 'get the Admin, LQAS and IM data from SharePoint and update the dash input', 'update the scope data' = run_job refresh_dash_inputs (downloads lookup, GPEI scopes, Admin, LQAS and IM files from SharePoint exactly as the refresh_dash_inputs folder does, rebuilds scope_.csv, the .rds inputs and shapefiles, then updates the assistant's own copies). The job dash_inputs only rebuilds from the files already on the computer and downloads nothing: use it only when the user asks for a rebuild without new data, and never present it as a refresh from SharePoint; refresh_dash_inputs ends by committing and pushing the refreshed AFRO-Dash input files to GitHub (only those files; the job push_dash_inputs does the same on its own when the user asks to push the inputs): tell the user whether the push happened; LQAS, IM, Form A, preparedness, team supervision, vaccine accountability, social mobilization, AFP, admin checks and backups are jobs too; refresh_all_data runs them all; sia_review rebuilds the SIA executive review (Chart_by_round table and chart, campaign scores, deck, narrative) from the admin, LQAS, IM and scope data. Refresh jobs rebuild local files and never upload to SharePoint unless the user's own message explicitly asks for the upload; report the job status and what it produced. "
             "For the provincial distribution of poliovirus detections and SIAs of a country call make_polio_timeline. For a graph or chart call make_chart (bars for categories, a line for year or month): the image is shown after your reply, so describe what it shows and restate the warnings. For a map call make_map (district by geo code for LQAS, admin and IM; other datasets by province, state or district name inside one country, or by country): the image is shown after your reply, so say what it shows, how many places were placed, and restate the warnings; use latest_round=true for the last round. If the tool says R is missing, say that this computer cannot draw maps and give the table instead. "
             "When the question does not name the dataset, name the dataset you used. A dataset that is not in the list below is not available here: say so, do not guess. Answer in the language of the question, briefly.\n\nDATASETS AND THEIR METRICS (use these exact names):\n" + listing + "\n\nRULES OF THE CATALOGUE:\n" + rules)
 
@@ -343,6 +390,8 @@ class Assistant:
                 out = dict(info, chart_created=True, warnings=["Dots are placed on the ONSET date of each detection (the most recent weeks are incomplete); every virus type and source (AFP, contacts, environmental) is drawn.",
                                                               "Lines are the start dates of the rounds in the admin data (any district of the province); the admin data may end before the last detection.",
                                                               "Province names are drawn as written in each source: a spelling variant of the same province can appear as two rows."])
+            elif name == "export_excel":
+                out = self._export_excel(args)
             elif name == "review_sheet":
                 out = self._review_sheet(args)
             elif name == "review_chart":
@@ -384,9 +433,76 @@ class Assistant:
                 w.writeheader()
                 w.writerows(tab)
             self.files.append((path, os.path.basename(path)))
-            res["downloadable"] = "the full table is offered to the user as a CSV download"
+            try:                                                   # the same table as an Excel file, with an About sheet
+                xp = path[:-4] + ".xlsx"
+                write_xlsx(xp, [(args.get("metric") or "table", cols, [[r.get(c) for c in cols] for r in tab])],
+                           [("Metric", "%s on %s" % (res.get("metric"), res.get("dataset") or args.get("dataset"))), ("Definition", res.get("definition")), ("Formula", res.get("formula")), ("Unit", res.get("unit")),
+                            ("Filters", json.dumps(res.get("filters"), ensure_ascii=False)), ("Period of the data", json.dumps(res.get("period"))), ("Data as of", res.get("data_as_of"))] +
+                           [("Warning %d" % (j + 1), w) for j, w in enumerate(res.get("warnings") or [])])
+                self.files.append((xp, os.path.basename(xp)))
+            except Exception:
+                pass
+            res["downloadable"] = "the full table is offered to the user as a CSV and an Excel download"
         except Exception:
             pass
+
+    def _export_excel(self, a):
+        import tempfile, datetime as _dt
+        sheets = a.get("sheets") or []
+        if not sheets:
+            return {"error": "give at least one sheet (dataset and metrics)"}
+        out_sheets, about, previews, warns = [], [("Title", a.get("title") or "Export from the SIA data agent"), ("Created", _dt.datetime.now().strftime("%Y-%m-%d %H:%M"))], [], []
+        period = asof = None
+        for i, sh in enumerate(sheets, 1):
+            metrics = sh.get("metrics") or ([sh["metric"]] if sh.get("metric") else [])
+            if not sh.get("dataset") or not metrics:
+                return {"error": "sheet %d: give the dataset and at least one metric" % i}
+            hdr = sh.get("headers") or {}
+            base = {k: v for k, v in sh.items() if k not in ("name", "metrics", "metric", "headers", "total", "sort")}
+            res = [self.engine.run_call(dict(base, metric=m)) for m in metrics]
+            r0 = res[0]
+            period, asof = r0.get("period") or period, r0.get("data_as_of") or asof
+            grouped = bool(base.get("by")) and isinstance(r0.get("table"), list) and (not r0["table"] or "group" in r0["table"][0])
+            if grouped:
+                rows, order = {}, []
+                for r, m in zip(res, metrics):
+                    for t in r.get("table") or []:
+                        if t["group"] not in rows:
+                            rows[t["group"]] = {}
+                            order.append(t["group"])
+                        rows[t["group"]][m] = t["value"]
+                        if "n" in hdr:
+                            rows[t["group"]]["n"] = t.get("n")
+                if sh.get("sort") == "group":
+                    order.sort(key=lambda g: str(g))
+                elif sh.get("sort") == "value":
+                    order.sort(key=lambda g: -(rows[g].get(metrics[0]) or 0))
+                cols = [hdr.get("group") or str(base["by"]).capitalize()] + [hdr.get(m) or "%s (%s)" % (m, r.get("unit")) for m, r in zip(metrics, res)] + ([hdr["n"]] if "n" in hdr else [])
+                body = [[g] + [rows[g].get(m) for m in metrics] + ([rows[g].get("n")] if "n" in hdr else []) for g in order]
+                if sh.get("total", True):
+                    body.append(["Total"] + [r.get("overall") if r.get("overall") is not None else r.get("value") for r in res] + ([None] if "n" in hdr else []))
+            elif isinstance(r0.get("table"), list):
+                if len(metrics) > 1:
+                    return {"error": "sheet %d: a table metric (%s) stands alone on its sheet" % (i, metrics[0])}
+                tab = r0["table"]
+                keys = list(tab[0].keys()) if tab else []
+                cols = [hdr.get(k, k) for k in keys]
+                body = [[t.get(k) for k in keys] for t in tab]
+            else:
+                return {"error": "sheet %d: give `by` (a dimension) to list several values, or a table metric" % i}
+            name = sh.get("name") or ("%s %s" % (sh["dataset"], metrics[0]))
+            out_sheets.append((name, cols, body))
+            previews.append({"sheet": name, "columns": cols, "rows": len(body), "first_rows": body[:40]})
+            for r, m in zip(res, metrics):
+                about.append(("Sheet '%s' metric %s" % (name, m), "%s | formula: %s | unit: %s | filters: %s | rows used: %s" % (r.get("definition"), r.get("formula"), r.get("unit"), json.dumps(r.get("filters"), ensure_ascii=False), r.get("rows_used"))))
+                warns += [w for w in (r.get("warnings") or []) if w not in warns]
+        about += [("Period of the data", "%s to %s" % (period["from"], period["to"]) if isinstance(period, dict) else "n/a"), ("Data as of", asof or "n/a")] + [("Warning %d" % (j + 1), w) for j, w in enumerate(warns)]
+        title = re.sub(r"[^A-Za-z0-9]+", "_", a.get("title") or out_sheets[0][0]).strip("_")[:50] or "export"
+        path = os.path.join(tempfile.mkdtemp(prefix="sia_xlsx_"), "%s.xlsx" % title)
+        write_xlsx(path, out_sheets, about)
+        self.files.append((path, os.path.basename(path)))
+        return {"excel_created": True, "file": os.path.basename(path), "sheets": previews, "period": period, "data_as_of": asof, "warnings": warns,
+                "downloadable": "the workbook is offered to the user as an Excel download; the first rows are above, state them as they are"}
 
     # ----- the SIA executive review: sheets, charts, standards -----
     def _review_feed(self):

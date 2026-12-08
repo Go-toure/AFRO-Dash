@@ -1970,6 +1970,36 @@
     "pick": "value",
     "year": 2026
    }
+  },
+  {
+   "id": "adm_dr_01",
+   "dataset": "admin",
+   "question": "How many distinct districts reported data (a vaccinated figure) in the 2026 admin data, all countries?",
+   "code": "(lambda d: d.assign(_k=d.geo_code.fillna(d.Country.astype(str)+'|'+d.Province.astype(str)+'|'+d.District.astype(str)))[d.TotalNbrVaccPolio.notna()]._k.nunique())(df[(df.Vaccine_type!='MR')&(df.Year==2026)])",
+   "tolerance": 0,
+   "expected": 2912,
+   "as_of": "2026-12-08",
+   "tool_call": {
+    "dataset": "admin",
+    "metric": "districts_reporting",
+    "year": 2026,
+    "pick": "value"
+   }
+  },
+  {
+   "id": "adm_dr_02",
+   "dataset": "admin",
+   "question": "How many distinct campaign names (responses) are in the 2026 admin data, all countries?",
+   "code": "df[df.Year==2026].Response.nunique()",
+   "tolerance": 0,
+   "expected": 33,
+   "as_of": "2026-12-08",
+   "tool_call": {
+    "dataset": "admin",
+    "metric": "campaigns",
+    "year": 2026,
+    "pick": "value"
+   }
   }
  ],
  "sources": {

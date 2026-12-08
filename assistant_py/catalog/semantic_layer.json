@@ -187,6 +187,16 @@
      "name": "campaign_count",
      "definition": "distinct Response names (a campaign). A ROUND conducted = distinct country, Response, Round_Add (64 in 2026, 2 Dec): co-administration is ONE round, also when some districts used one vaccine only. With the vaccine type it is 69: not rounds, give it as second figure only",
      "formula": "Response.nunique()"
+    },
+    {
+     "name": "districts_reporting",
+     "definition": "distinct districts with a vaccinated figure",
+     "formula": ""
+    },
+    {
+     "name": "rounds_list",
+     "definition": "one row per round",
+     "formula": ""
     }
    ],
    "caveats": [
