@@ -44,6 +44,7 @@ SHEETS = {
     "Campaign_calendar": ("Scores", "rounds counted by quarter and whether they are counted on the LQAS slide", False),
     "Pending_admin_data": ("Pending admin data", "rounds with districts still without an admin record (Due / Not due is on Pending_admin_slide)", True),
     "Pending_admin_districts": ("Pending admin data", "the districts still pending in partly received rounds", False),
+    "Virus_by_country": ("Virus detections", "outbreak countries (last 12 months of the virus file): detections, human and environmental, covered by 2 or more rounds, by 1 round, not covered, district not found, covered %, latest score beside it (shown, not scored)", False),
     "Pending_admin_slide": ("Pending admin data", "the pending rounds as on the slide: start date, days, Due or Not due, districts pending", True),
     "Pending_name_matches": ("Pending admin data", "scope districts matched to admin district names (and how)", False),
     "Not_conducted_rounds": ("Pending admin data", "rounds of the scope on hold or overdue with nothing in admin, LQAS or IM", False),
@@ -71,9 +72,10 @@ CHARTS = {
     "09": ("09_im_social_mobilisation_vs_coverage", "IM awareness against coverage"),
     "10": ("10_support_groups_matrix", "support groups matrix"),
     "11": ("11_pending_admin_table", "the 'Admin data pending' table: rounds with districts pending, Due or Not due, bar = share of the round's districts still pending"),
+    "12": ("12_virus_detections_coverage", "virus detections in outbreak countries (cVDPV or wild, last 12 months of the virus file) and whether a round of the right vaccine followed in the district: covered by 2 or more rounds, by 1 round, not covered, district not found; shown beside the scores, not scored"),
 }
 CHART_ALIASES = {"pending": "11", "pending table": "11", "pending admin": "11", "admin data pending": "11", "ranking": "01", "trajectories": "02", "trend": "02", "pillar": "03", "heatmap": "04",
-                 "heat map": "04", "by round": "04", "data quality": "05", "lqas": "06", "lqas zoom": "07", "refusals": "08", "im": "09", "segments": "10", "support groups": "10"}
+                 "heat map": "04", "by round": "04", "data quality": "05", "lqas": "06", "lqas zoom": "07", "refusals": "08", "im": "09", "segments": "10", "support groups": "10", "virus": "12", "virus coverage": "12", "virus detections": "12", "polio virus": "12", "outbreak": "12"}
 
 MAX_ROWS = 60
 INPUT_FILES = ("AFRO_admin_data.rds", "AFRO_LQAS_data_c.rds", "Scope.rds", "AFRO_IM_data.rds")
