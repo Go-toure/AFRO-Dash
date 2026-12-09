@@ -351,6 +351,15 @@ if (SNAPSHOT_AVAILABLE) {
   cat("Snapshot page disabled (snapshot_module.R not found)\n")
 }
 
+# Executive Review tab: the SIA executive review (scores by country and round, campaign geography, pending admin data, virus detections) recomputed from the
+# dashboard inputs. Needs exec_review_module.R and sia_review_engine.R (a copy of SIA_executive_review/sia_executive_review.R, kept identical by the agent's sync tool).
+EXEC_REVIEW_AVAILABLE <- file.exists("exec_review_module.R") && file.exists("sia_review_engine.R") && requireNamespace("DT", quietly = TRUE)
+if (EXEC_REVIEW_AVAILABLE) {
+  source("exec_review_module.R")
+} else {
+  cat("Executive Review tab disabled (exec_review_module.R or sia_review_engine.R not found)\n")
+}
+
 # Generate Slides: PowerPoint builder + static Independent Monitoring analyses for the deck.
 # Both are plain function files (officer / flextable / ggplot2, no extra packages).
 SLIDES_BUILDER_AVAILABLE <- file.exists("slides_builder.R") && file.exists("im_slides.R")
@@ -4480,6 +4489,7 @@ ui_for_block <- function() dashboardPage(
       menuItem("IM Overview", tabName = "im_overview", icon = icon("clipboard-check")),
       menuItem("IM Settlement Maps", tabName = "settlement_maps", icon = icon("map")),
       menuItem("Admin Data Overview", tabName = "admin_overview", icon = icon("database")),
+      if (EXEC_REVIEW_AVAILABLE) menuItem("Executive Review", tabName = "exec_review", icon = icon("clipboard-list")),
       menuItem("Generate Slides", tabName = "generate_slides", icon = icon("file-powerpoint")),
       if (AIA_AVAILABLE) menuItem("Mwanza assist", tabName = "ai_assistant", icon = icon("robot")),
       menuItem("Quick Start Guide", tabName = "guide", icon = icon("info-circle")),
@@ -5495,6 +5505,14 @@ ui_for_block <- function() dashboardPage(
       } else {
         tags$div(class = "alert alert-warning", "The At a Glance page is not available: snapshot_module.R is missing.")
       }
+    ),
+
+    # ============================================================
+    # EXECUTIVE REVIEW (module in exec_review_module.R, engine in sia_review_engine.R)
+    # ============================================================
+    tabItem(
+      tabName = "exec_review",
+      if (EXEC_REVIEW_AVAILABLE) er_ui("er") else tags$div(class = "alert alert-warning", "The Executive Review is not available: exec_review_module.R or sia_review_engine.R is missing.")
     ),
     
     # ============================================================
@@ -7750,6 +7768,7 @@ server <- function(input, output, session) {
   
   # IM Overview tab (module defined in im_overview_module.R)
   if (SNAPSHOT_AVAILABLE) snap_server("snap", blocks = afro_blocks)
+  if (EXEC_REVIEW_AVAILABLE) er_server("er")
   if (IM_OVERVIEW_AVAILABLE) {
     im_repository_server("imr")
     im_overview_server("im")
