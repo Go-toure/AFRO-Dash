@@ -1723,7 +1723,7 @@ add_pending_sheets <- function(wb, add, res, from, to) {
       add("Pending_admin_data", res$pending$rounds, c(18, 34, 9, 12, 11, 11, 11, 15, 12, 11, 10, 44, 16, 16, 40))
       add("Pending_admin_districts", res$pending$districts, c(18, 34, 9, 12, 11, 24, 30, 32))
       nt <- nrow(res$pending$rounds) + 3
-      writeData(wb, "Pending_admin_data", sprintf("Districts of the scope (Scope file) of rounds started between %s and %s (as of %s) with no admin record, or a record without the number vaccinated. Shown: rounds started in the last %d days, and older rounds with nothing received although an LQAS or IM exists. Districts still missing in rounds that were partly received: sheet Pending_admin_districts (a round with nothing received is pending as a whole). Not shown: %d older rounds with %d districts still without a figure (the share of complete districts of every round is in sheet Data_completeness).", format(from), format(to), format(res$pending$asof), res$pending$recent_days, res$pending$older_partial_rounds, res$pending$older_partial_districts), startRow = nt, startCol = 1)
+      writeData(wb, "Pending_admin_data", sprintf("Districts of the scope (Scope file) of rounds started between %s and %s (as of %s) with no admin record, or a record without the number vaccinated. Shown: rounds started in the last %d days, and older rounds with nothing received although an LQAS or IM exists. Districts still missing in rounds that were partly received: sheet Pending_admin_districts (a round with nothing received is pending as a whole). Not shown: %d older rounds with %d districts still without a figure (the share of complete districts of every round is in sheet Data_completeness).", format(res$pending$from %||% from), format(res$pending$to %||% to), format(res$pending$asof), res$pending$recent_days, res$pending$older_partial_rounds, res$pending$older_partial_districts), startRow = nt, startCol = 1)
       if (nrow(res$pending$held)) writeData(wb, "Pending_admin_data", sprintf("Left out, on hold in the scope (not yet implemented, no admin data): %s", paste(head(res$pending$held$label, 12), collapse = "; ")), startRow = nt + 2, startCol = 1)
       add("Pending_admin_slide", (res$pending$table_sheet %||% res$pending$table) %>% mutate(`Start date` = format(`Start date`, "%d %b %Y")), c(18, 40, 14, 14, 16, 26, 16))
       if (!is.null(res$pending$name_matches) && nrow(res$pending$name_matches)) add("Pending_name_matches", res$pending$name_matches, c(18, 34, 9, 34, 34, 52, 8))
@@ -2276,6 +2276,7 @@ run_sia_review <- function(admin_file = NULL, lqas_file = NULL, from = NULL, to 
 
   adm <- load_admin(admin_path)
   # the pending view looks at today and at the rounds of this year (not at the last admin date): a round that started after it is exactly what may be pending
+  to_given <- length(as_date_safe(to %||% CFG$period_to)) > 0; from_given <- length(as_date_safe(from %||% CFG$period_from)) > 0   # what the caller chose, before the defaults below
   to   <- as_date_safe(to %||% CFG$period_to) %||% (if (identical(only, "pending")) Sys.Date() else min(max(adm$SIA_date, na.rm = TRUE), Sys.Date()))
   from <- as_date_safe(from %||% CFG$period_from) %||% (if (identical(only, "pending")) as.Date(sprintf("%s-01-01", format(to, "%Y"))) else (floor_date(to, "quarter") %m-% months(3)))
   msg(sprintf("Period %s to %s", from, to))
@@ -2318,8 +2319,12 @@ run_sia_review <- function(admin_file = NULL, lqas_file = NULL, from = NULL, to 
   scope_status <- tryCatch(load_scope_status(st_path), error = function(e) { msg("Scope status (rounds on hold) could not be read:", conditionMessage(e)); NULL })
   msg("Scope status (rounds on hold):", ifelse(is.na(st_path) || is.null(scope_status), "scope_.csv not found: rounds on hold cannot be left out", st_path))
   shape_geo <- tryCatch(load_shape_geo(find_input(NULL, "africa_districts_simplified.rds", dirs)), error = function(e) { msg("Shapefile could not be read for the district matching:", conditionMessage(e)); NULL })
-  pend <- tryCatch(pending_admin(adm, scope, from, to, min(to, Sys.Date()), lqas, im, CFG$pending_days, scope_status, shape_geo), error = function(e) { msg("Pending admin data could not be built:", conditionMessage(e)); NULL })
+  # pending admin data is about today, not about the period of the scores: unless the caller chose the dates, it looks at today and at the rounds of this year (a round that started after the last admin record is exactly what may be pending)
+  p_to <- if (to_given) min(to, Sys.Date()) else Sys.Date()
+  p_from <- if (to_given || (identical(only, "pending") && from_given)) from else as.Date(sprintf("%s-01-01", format(p_to, "%Y")))
+  pend <- tryCatch(pending_admin(adm, scope, p_from, p_to, p_to, lqas, im, CFG$pending_days, scope_status, shape_geo), error = function(e) { msg("Pending admin data could not be built:", conditionMessage(e)); NULL })
   if (!is.null(pend)) pend$feed <- feed_line(admin_path, adm)
+  if (!is.null(pend)) { pend$from <- p_from; pend$to <- p_to }
   if (!is.null(pend)) msg(sprintf("Pending admin data: %d districts listed (partly received rounds) in %d rounds pending (left out: %d rounds on hold or not conducted (%d of them with data of the country under another code to check), %d older rounds with records but no vaccinated figure, %d older rounds with a few districts missing; see sheet Not_conducted_rounds)", nrow(pend$districts), nrow(pend$rounds), nrow(pend$not_conducted), sum(nzchar(pend$not_conducted$Check)), nrow(pend$omitted), pend$older_partial_rounds))
   if (!is.null(geo)) msg(sprintf("Campaign geography: %d rounds, %d NID (all provinces), %d sNID (some provinces), %d not verified", nrow(geo), sum(geo$geo_type == "NID"), sum(geo$geo_type == "sNID"), sum(geo$geo_type == "")))
   camp <- sc$camp; long <- sc$long
