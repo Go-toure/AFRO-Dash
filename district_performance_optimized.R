@@ -1022,8 +1022,17 @@ district_lqas_performance <- function(data,
     geo_level = heatmap_geo_level
   )
   
+  # shape of one map (width / height of the country layer): the app sizes the picture from it so a wide country is not drawn in a tall, mostly blank canvas
+  map_aspect <- tryCatch({
+    bb <- sf::st_bbox(if (isTRUE(show_africa_bg) && exists("Africa", inherits = FALSE) && !is.null(Africa)) Africa else country_layer)
+    as.numeric((bb["xmax"] - bb["xmin"]) / (bb["ymax"] - bb["ymin"]))
+  }, error = function(e) NA_real_)
+
   list(
     multiplot       = multiplot,
+    map_aspect      = map_aspect,
+    map_ncol        = ncol_value,
+    map_nrow        = nrow_value,
     heatmap         = heatmap_plot,
     maps            = plots_list,
     summary_table   = summary_flex,
@@ -1051,6 +1060,39 @@ district_lqas_performance <- function(data,
 # ============================================================
 LQAS_PERF_BANDS <- c("high", "moderate", "poor", "very poor")
 LQAS_PERF_COLS  <- c("high" = "green4", "moderate" = "yellow", "poor" = "red", "very poor" = "brown4")
+
+# Height (same unit as `width`) of the month-by-district map picture, from the shape of the maps and the panel grid.
+# Without it the picture used a fixed canvas and a wide country (Ethiopia) left large blank bands above and below.
+perf_maps_size <- function(res, width = 16, legend_share = 0.30, title_h = 1.1, panel_title_h = 0.45) {
+  asp <- if (is.null(res)) NULL else res$map_aspect
+  nc <- if (is.null(res)) NULL else res$map_ncol
+  nr <- if (is.null(res)) NULL else res$map_nrow
+  if (is.null(asp) || is.null(nc) || is.null(nr) || !is.finite(asp) || asp <= 0) return(width * 0.75)
+  cell_w <- width / nc
+  map_h <- (cell_w * (1 - legend_share)) / asp
+  max(width * 0.25, nr * (map_h + panel_title_h) + title_h)
+}
+
+# Crop the white border of a saved PNG (keeps `pad` pixels); silent when no suitable package is installed.
+perf_trim_png <- function(file, pad = 30) {
+  tryCatch({
+    if (requireNamespace("magick", quietly = TRUE)) {
+      img <- magick::image_trim(magick::image_read(file), fuzz = 2)
+      img <- magick::image_border(img, "white", paste0(pad, "x", pad))
+      magick::image_write(img, file, format = "png")
+    } else if (requireNamespace("png", quietly = TRUE)) {
+      m <- png::readPNG(file)
+      nonwhite <- (m[, , 1] < 0.99) | (m[, , 2] < 0.99) | (m[, , 3] < 0.99)
+      rr <- which(rowSums(nonwhite) > 0); cc <- which(colSums(nonwhite) > 0)
+      if (length(rr) && length(cc)) {
+        r1 <- max(1, min(rr) - pad); r2 <- min(dim(m)[1], max(rr) + pad)
+        c1 <- max(1, min(cc) - pad); c2 <- min(dim(m)[2], max(cc) + pad)
+        png::writePNG(m[r1:r2, c1:c2, , drop = FALSE], file)
+      }
+    }
+  }, error = function(e) NULL)
+  invisible(file)
+}
 
 lqas_perf_stack_level <- function(selection) {
   has <- function(x) !is.null(x) && length(x) > 0 && !all(is.na(x) | x == "")
