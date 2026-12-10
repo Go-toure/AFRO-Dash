@@ -43,6 +43,12 @@ generate_lqas_summary_map_optimized <- function(data,
                                                 last_data_months = NULL,
                                                 ambiguous_district_pairs = NULL,
                                                 ...) {
+  # Ethiopia by woreda (zone layer kept for the other views): see eth_woreda_view.R
+  if (exists("eth_woreda_view", mode = "function")) {
+    .ev <- eth_woreda_view(data, all_districts, ambiguous_district_pairs, district_selection)
+    data <- .ev$data; all_districts <- .ev$all_districts
+    ambiguous_district_pairs <- .ev$ambiguous; district_selection <- .ev$district_selection
+  }
   
   # -----------------------------
   # Packages
@@ -279,6 +285,8 @@ generate_lqas_summary_map_optimized <- function(data,
       lab <- lab |> dplyr::filter(.data$ADM2_NAME %in% district_sel)
     }
     if (nrow(lab) == 0) return(p)
+    # Ethiopia is drawn by woreda (hundreds of units): names are only unreadable clutter unless a few are selected
+    if (nrow(lab) > 150) return(p)
     
     lab <- tryCatch(sf::st_make_valid(lab), error = function(e) lab)
     lab <- suppressWarnings(sf::st_point_on_surface(lab))

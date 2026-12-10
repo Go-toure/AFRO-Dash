@@ -93,6 +93,12 @@ generate_unresolved_NC_plots_DS_optimized <- function(data,
                                                       block_type = "afro",
                                                       ambiguous_district_pairs = NULL,
                                                       selected_reason = NULL) {
+  # Ethiopia by woreda (zone layer kept for the other views): see eth_woreda_view.R
+  if (exists("eth_woreda_view", mode = "function")) {
+    .ev <- eth_woreda_view(data, all_districts, ambiguous_district_pairs, district_selection)
+    data <- .ev$data; all_districts <- .ev$all_districts
+    ambiguous_district_pairs <- .ev$ambiguous; district_selection <- .ev$district_selection
+  }
   
   # --------------------------
   # Select appropriate block definition

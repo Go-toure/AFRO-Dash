@@ -27,6 +27,12 @@ district_lqas_performance <- function(data,
                                       all_provinces = NULL,
                                       all_districts = NULL,
                                       ambiguous_district_pairs = NULL) {
+  # Ethiopia by woreda (zone layer kept for the other views): see eth_woreda_view.R
+  if (exists("eth_woreda_view", mode = "function")) {
+    .ev <- eth_woreda_view(data, all_districts, ambiguous_district_pairs, district_selection)
+    data <- .ev$data; all_districts <- .ev$all_districts
+    ambiguous_district_pairs <- .ev$ambiguous; district_selection <- .ev$district_selection
+  }
   
   required_packages <- c(
     "dplyr", "sf", "lubridate", "ggplot2",

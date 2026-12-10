@@ -330,6 +330,8 @@ AIA_AVAILABLE <- tryCatch({
 # survey data below, only on the shapefiles themselves, so it's safe (and much
 # faster) to do it once offline instead of on every Shiny cold start.
 source("shapefile_prep_utils.R")
+# Ethiopia is drawn and counted by woreda in the LQAS views (layer input/ethiopia_admin3_simplified.rds, built by AFRO-Geo-Reference/R/07_build_ethiopia_admin3.R); AFRO_ETH_WOREDAS=0 switches it off
+if (file.exists("eth_woreda_view.R")) source("eth_woreda_view.R")
 
 # Independent Monitoring (IM) Overview tab -- self-contained Shiny module that
 # reads input/AFRO_IM_data.rds. It needs the plotly package; if plotly (or the
@@ -533,7 +535,7 @@ theme_set(theme_minimal(base_family = "sans"))
 
 ESSENTIAL_COLS <- c("country", "province", "district", "response", "vaccine.type", "roundNumber", 
                     "numbercluster", "round_start_date", "lqas_start_date", "lqas_end_date", 
-                    "year", "male_sampled", "female_sampled", "total_sampled", "male_vaccinated", 
+                    "year", "woreda_code", "male_sampled", "female_sampled", "total_sampled", "male_vaccinated", 
                     "female_vaccinated", "total_vaccinated", "total_missed", "status", 
                     "performance", "r_non_compliance", "r_house_not_visited", "r_childabsent", 
                     "r_child_was_asleep", "r_child_is_a_visitor", "r_vaccinated_but_not_FM", 
