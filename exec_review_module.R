@@ -18,7 +18,13 @@
 # ==============================================================================
 
 ER_ENGINE_FILE <- "sia_review_engine.R"
-ER_INPUTS <- c("AFRO_admin_data.rds", "AFRO_LQAS_data_c.rds", "Scope.rds", "AFRO_IM_data.rds", "AFRO_polio_viruses.csv")
+ER_INPUTS <- c("AFRO_admin_data.rds", "AFRO_LQAS_data_c.rds", "AFRO_LQAS_combined.rds", "Scope.rds", "AFRO_IM_data.rds", "AFRO_polio_viruses.csv")
+# Precomputed result of the default period, built when the data is refreshed (Rscript tools/build_exec_review_cache.R). The app loads it in a fraction of a
+# second instead of computing the review (about 20 seconds and a memory peak) inside the first visitor's session. It is used only while the input files
+# and the engine are the ones it was built from and it is not older than ER_CACHE_MAX_DAYS (the review has day-dependent parts, e.g. days since a round started);
+# otherwise the page computes live as before.
+ER_CACHE_FILE <- file.path("input", "AFRO_exec_review_cache.rds")
+ER_CACHE_MAX_DAYS <- 7
 .er_cache <- new.env(parent = emptyenv())
 
 er_available <- function() file.exists(ER_ENGINE_FILE) && requireNamespace("DT", quietly = TRUE) && requireNamespace("plotly", quietly = TRUE)
@@ -54,11 +60,44 @@ er_shape <- function(what = c("countries", "provinces")) {
   .er_cache[[k]]
 }
 
+# content signature of the files a result depends on: md5 for the binary files, line count + characters for the text files (so a Windows / Linux
+# line-ending difference after a git checkout does not change it)
+er_file_sig <- function() {
+  one <- function(f) {
+    if (!file.exists(f)) return("-")
+    if (grepl("\\.rds$", f)) return(unname(tools::md5sum(f)))
+    x <- readLines(f, warn = FALSE, encoding = "UTF-8")
+    paste(length(x), sum(nchar(x, type = "bytes")), sep = ":")
+  }
+  paste(vapply(c(file.path("input", ER_INPUTS), ER_ENGINE_FILE), one, ""), collapse = "|")
+}
+# the precomputed review of the default period, or NULL when it cannot be trusted
+er_cache_read <- function() {
+  if (!file.exists(ER_CACHE_FILE)) return(NULL)
+  x <- tryCatch(readRDS(ER_CACHE_FILE), error = function(e) NULL)
+  if (is.null(x) || is.null(x$res) || !inherits(x$at, "POSIXct")) return(NULL)
+  if (!identical(x$sig, tryCatch(er_file_sig(), error = function(e) "?"))) { message("[Executive review] cache file ignored: the input files changed"); return(NULL) }
+  if (as.numeric(difftime(Sys.time(), x$at, units = "days")) > ER_CACHE_MAX_DAYS) { message("[Executive review] cache file ignored: older than ", ER_CACHE_MAX_DAYS, " days"); return(NULL) }
+  x
+}
+
 # the review results for a period, kept for every user until an input file changes
 er_compute <- function(from = NULL, to = NULL) {
   sig <- paste(vapply(file.path("input", ER_INPUTS), function(f) if (file.exists(f)) as.character(file.info(f)$mtime) else "-", ""), collapse = "|")
   key <- paste(from %||% "default", to %||% "default", sig, sep = "#")
   if (!is.null(.er_cache$res) && identical(.er_cache$key, key)) return(.er_cache$res)
+  # default period: use the precomputed file when it is valid (not after a click on Recompute)
+  if (is.null(from) && is.null(to)) {
+    if (isTRUE(.er_cache$skip_file)) .er_cache$skip_file <- FALSE
+    else {
+      pre <- er_cache_read()
+      if (!is.null(pre)) {
+        .er_cache$res <- list(res = pre$res, e = er_engine(), at = pre$at); .er_cache$key <- key
+        message("[Executive review] precomputed review loaded (built ", format(pre$at, "%Y-%m-%d %H:%M"), ")")
+        return(.er_cache$res)
+      }
+    }
+  }
   e <- er_engine()
   a <- list(only = "data"); if (!is.null(from)) a$from <- as.character(from); if (!is.null(to)) a$to <- as.character(to)
   res <- suppressWarnings(do.call(e$run_sia_review, a))
@@ -349,7 +388,7 @@ er_server <- function(id) {
 
     # the page computes itself the first time it is visible (an output of a hidden tab is only evaluated when the tab is shown)
     output$auto <- shiny::renderUI({ shiny::isolate(started(TRUE)); NULL })
-    shiny::observeEvent(input$refresh, { .er_cache$res <- NULL; refresh_n(refresh_n() + 1) })
+    shiny::observeEvent(input$refresh, { .er_cache$res <- NULL; .er_cache$skip_file <- TRUE; refresh_n(refresh_n() + 1) })
 
     period_args <- shiny::reactive({
       p <- input$period %||% "default"
@@ -363,7 +402,7 @@ er_server <- function(id) {
       shiny::req(started()); refresh_n()
       a <- period_args()
       out <- NULL
-      shiny::withProgress(message = "Executive review", detail = "reading the dashboard inputs and scoring the campaigns (about 20 seconds, once)", value = 0.3, {
+      shiny::withProgress(message = "Executive review", detail = "loading the review (a live computation takes about 20 seconds, once)", value = 0.3, {
         out <- tryCatch(do.call(er_compute, a), error = function(err) list(error = conditionMessage(err)))
       })
       if (!is.null(out$error)) { message("[Executive review] ", out$error); shiny::showNotification(paste("The executive review could not be computed:", out$error), type = "error", duration = 20) }
