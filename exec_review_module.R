@@ -4,7 +4,7 @@
 # An interactive view of the SIA executive review, recomputed inside the app from the dashboard inputs (nothing is read outside this folder).
 #
 #   Filters (apply to every tab):  period, country, campaign type (NID / sNID), vaccine.
-#   Tabs:   Overview (KPI cards, Africa map, ranking, standards, key messages)
+#   Tabs:   [Overview - switched off, ER_SHOW_OVERVIEW] (KPI cards, Africa map, ranking, standards, key messages)
 #           Standards by round | Campaign geography | Pending admin data | Virus detections | Country profile
 #   Drill-down:  click a country on the map or in a chart -> Country profile; click a round (chart or table) -> round detail with its standards, the provinces
 #                that did not take part and the districts still pending; click a virus bar -> the provincial timeline of that country.
@@ -116,6 +116,9 @@ er_row_label <- function(country, round, date, campaign = NULL) {
 ER_COL <- list(red = "#B83B5E", orange = "#D9622B", gold = "#E3B23C", green = "#3D8B6E", navy = "#14454F", blue = "#2F7F9E", grey = "#C9CDC3", muted = "#66737A", text = "#22313A", light = "#EEF2EE")
 ER_VIRUS_COL <- c(cVDPV2 = "#3dae8f", VDPV2 = "#9b30e8", aVDPV2 = "#c4c4c4", cVDPV1 = "#e8629f", VDPV1 = "#f0a3c6", cVDPV3 = "#b23ab0", VDPV3 = "#a812a8", WPV1 = "#d94a2b")
 ER_VACC_COL <- c(bOPV = "#f5b324", nOPV2 = "#1f77b4", "nOPV2 + bOPV" = "#4cae2b")
+# The Overview tab is switched off for now (set to TRUE to bring it back; its code is kept below).
+ER_SHOW_OVERVIEW <- FALSE
+er_tab_if <- function(show, ...) if (isTRUE(show)) shiny::tabPanel(...) else NULL
 ER_TABS <- c(overview = "Overview", standards = "Standards by round", geography = "Campaign geography", pending = "Pending admin data", virus = "Virus detections", profile = "Country profile")
 
 ER_CSS <- "
@@ -305,7 +308,7 @@ er_body_ui <- function(ns) {
   P <- function(title, hint, ...) shiny::div(class = "er-panel", shiny::tags$h4(title), if (!is.null(hint)) shiny::tags$p(class = "er-hint", hint), ...)
   shiny::div(class = "er-nav-tabs",
     shiny::tabsetPanel(id = ns("tabs"), type = "tabs",
-      shiny::tabPanel(ER_TABS[["overview"]], value = "overview", shiny::br(),
+      er_tab_if(ER_SHOW_OVERVIEW, ER_TABS[["overview"]], value = "overview", shiny::br(),
         shiny::uiOutput(ns("cards")),
         shiny::div(class = "er-split",
           P("Latest campaign score by country", "Click a country to open its profile. Grey = no scored campaign in the period.", plotly::plotlyOutput(ns("map"), height = "440px"),
@@ -738,7 +741,7 @@ er_server <- function(id) {
     # ---- Country profile (the drill-down page) ----
     prof <- shiny::reactive({ cn <- input$profile_country; shiny::req(nzchar(cn %||% "")); cn })
     output$profile_head <- shiny::renderUI({
-      shiny::div(class = "er-crumb", shiny::tags$a(onclick = sprintf("Shiny.setInputValue('%s','overview',{priority:'event'})", ns("go")), "Region"), shiny::HTML(" &rsaquo; "), shiny::tags$b(input$profile_country %||% "choose a country"))
+      shiny::div(class = "er-crumb", shiny::tags$a(onclick = sprintf("Shiny.setInputValue('%s','%s',{priority:'event'})", ns("go"), if (ER_SHOW_OVERVIEW) "overview" else "standards"), "Region"), shiny::HTML(" &rsaquo; "), shiny::tags$b(input$profile_country %||% "choose a country"))
     })
     output$profile_body <- shiny::renderUI({
       cn <- prof(); lt <- latest(); r <- lt[lt$country == cn, ]
