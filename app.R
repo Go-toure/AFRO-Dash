@@ -4475,6 +4475,7 @@ ui_for_block <- function() dashboardPage(
       
       # Landing page: headline numbers of the monitoring programme and the campaigns
       menuItem("At a Glance", tabName = "snapshot", icon = icon("tachometer-alt"), selected = TRUE),
+      if (EXEC_REVIEW_AVAILABLE) menuItem("Executive Review", tabName = "exec_review", icon = icon("clipboard-list")),
       
       # NEW: Add Power BI Dashboard as the first menu item
       # (the Power BI report covers the whole region, so a block-focused dashboard hides it)
@@ -4491,7 +4492,6 @@ ui_for_block <- function() dashboardPage(
       menuItem("IM Overview", tabName = "im_overview", icon = icon("clipboard-check")),
       menuItem("IM Settlement Maps", tabName = "settlement_maps", icon = icon("map")),
       menuItem("Admin Data Overview", tabName = "admin_overview", icon = icon("database")),
-      if (EXEC_REVIEW_AVAILABLE) menuItem("Executive Review", tabName = "exec_review", icon = icon("clipboard-list")),
       menuItem("Generate Slides", tabName = "generate_slides", icon = icon("file-powerpoint")),
       if (AIA_AVAILABLE) menuItem("Mwanza assist", tabName = "ai_assistant", icon = icon("robot")),
       menuItem("Quick Start Guide", tabName = "guide", icon = icon("info-circle")),
