@@ -119,6 +119,7 @@ snap_ctype <- function(x) {
   k <- toupper(as.character(x))
   ifelse(is.na(x) | !nzchar(k), NA_character_, ifelse(grepl("SNID", k), "snid", ifelse(grepl("NID", k), "nid", "none")))
 }
+SNAP_CTYPE <- c(all = "All campaigns", nid = "NID", snid = "sNID", int = "Integrated")
 
 snap_fmt <- function(n, digits = 2) {
   if (is.null(n) || length(n) == 0 || is.na(n)) return("\u2014")
@@ -226,6 +227,11 @@ snap_load_all <- function(files = SNAP_FILES) {
     a$rkey <- snap_keyp(a$country, a$response, a$round)
     a$dkey <- snap_keyp(a$country, a$province, a$district, optional = 2)
     a$ct <- snap_ctype(a$response)
+    # integrated campaign = polio campaign that also delivered measles, vitamin A, deparasitization or yellow fever
+    pos <- function(x) !is.na(x) & x > 0
+    oth <- pos(a$meas) | pos(a$vita) | pos(a$dewo) | pos(a$yf)
+    ci <- tapply(oth[!is.na(a$ckey)], a$ckey[!is.na(a$ckey)], any)
+    a$cint <- !is.na(a$ckey) & unname(ci[a$ckey]) %in% TRUE
     a
   } else NULL
 
@@ -316,6 +322,7 @@ SNAP_CSS <- "
 .snap-grp h4 { margin: 0; font-size: 16px; font-weight: 700; color: var(--kpi-text, #111827); }
 .snap-grp span { font-size: 12px; color: var(--kpi-subtext, #6b7280); }
 .snap-vacc { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; margin: 0 2px 10px 2px; }
+.snap-hint { font-size: 12px; color: var(--kpi-subtext, #6b7280); }
 .snap-vacc-lab { font-size: 11px; letter-spacing: .6px; text-transform: uppercase; color: var(--kpi-subtext, #6b7280); }
 .snap-vacc .form-group { margin: 0; }
 .snap-vacc .shiny-options-group { display: flex; flex-wrap: wrap; gap: 6px; }
@@ -458,6 +465,11 @@ snap_ui <- function(id) {
                             style = "margin-bottom:10px;")),
       shiny::uiOutput(ns("range_note")),
       snap_section("Campaign delivery", "Administrative data"),
+      shiny::div(class = "snap-vacc",
+        shiny::span(class = "snap-vacc-lab", "Campaign type"),
+        shiny::radioButtons(ns("ctype"), NULL, inline = TRUE, selected = "all",
+                            choices = stats::setNames(names(SNAP_CTYPE), unname(SNAP_CTYPE))),
+        shiny::span(class = "snap-hint", "NID / sNID read from the campaign name; Integrated = polio campaign that also delivered measles, vitamin A, deparasitization or yellow fever")),
       snap_group("Polio", "polio vaccines; the vaccine type selector applies here"),
       shiny::div(class = "snap-vacc",
         shiny::span(class = "snap-vacc-lab", "Vaccine type"),
@@ -468,8 +480,6 @@ snap_ui <- function(id) {
       shiny::uiOutput(ns("sec_measles")),
       snap_group("Other interventions", "vitamin A, deparasitization and yellow fever given together with polio campaigns"),
       shiny::uiOutput(ns("sec_other")),
-      snap_group("Campaign type and integration", "NID = national, sNID = subnational (read from the campaign name); integrated = polio campaign that also delivered measles, vitamin A, deparasitization or yellow fever"),
-      shiny::uiOutput(ns("sec_types")),
       shiny::uiOutput(ns("sec_im")),
       shiny::uiOutput(ns("sec_charts")),
       shiny::uiOutput(ns("notes"))
@@ -505,6 +515,7 @@ snap_server <- function(id, blocks = NULL, files = SNAP_FILES) {
       shiny::updateSelectInput(session, "block", selected = "All")
       shiny::updateSelectizeInput(session, "country", choices = all_countries, selected = character(0))
       shiny::updateRadioButtons(session, "vacc", selected = "all")
+      shiny::updateRadioButtons(session, "ctype", selected = "all")
     })
 
     # ---- selection -----------------------------------------------------------------
@@ -552,7 +563,13 @@ snap_server <- function(id, blocks = NULL, files = SNAP_FILES) {
     Ac <- shiny::reactive(by_country(A))
     Sc <- shiny::reactive(by_country(S))
     Mf <- shiny::reactive(by_range(by_year(Mc())))     # year and date range both apply
-    Af <- shiny::reactive(by_range(by_year(Ac())))
+    sel_ctype <- shiny::reactive({ v <- input$ctype; if (is.null(v) || !v %in% names(SNAP_CTYPE)) "all" else v })
+    by_ctype <- function(d) {
+      v <- sel_ctype()
+      if (is.null(d) || v == "all") return(d)
+      if (v == "int") d[d$cint %in% TRUE, , drop = FALSE] else d[!is.na(d$ct) & d$ct == v, , drop = FALSE]
+    }
+    Af <- shiny::reactive(by_ctype(by_range(by_year(Ac()))))
     Sf <- shiny::reactive({
       s <- Sc(); if (is.null(s)) return(NULL)
       sy <- sel_years(); ry <- range_years()
@@ -644,22 +661,6 @@ snap_server <- function(id, blocks = NULL, files = SNAP_FILES) {
       }
       r
     }
-    type_metrics <- shiny::reactive({
-      a <- Af(); if (is.null(a) || !nrow(a)) return(list())
-      z <- function(x) !is.na(x) & x > 0
-      a$oth <- z(a$meas) | z(a$vita) | z(a$dewo) | z(a$yf)
-      first <- function(v, key) tapply(v, key, function(x) x[1])
-      anyf <- function(v, key) tapply(v, key, any)
-      k1 <- !is.na(a$ckey); k2 <- !is.na(a$rkey)
-      c_t <- first(a$ct[k1], a$ckey[k1]); c_i <- anyf(a$oth[k1], a$ckey[k1])
-      r_t <- first(a$ct[k2], a$rkey[k2]); r_i <- anyf(a$oth[k2], a$rkey[k2])
-      by <- lapply(c(nid = "nid", snid = "snid", none = "none"), function(t) c(
-        camp = sum(c_t == t, na.rm = TRUE), camp_int = sum(c_t == t & c_i, na.rm = TRUE),
-        rounds = sum(r_t == t, na.rm = TRUE), rounds_int = sum(r_t == t & r_i, na.rm = TRUE)))
-      list(by = by, camp = length(c_t), camp_int = sum(c_i, na.rm = TRUE),
-           rounds = length(r_t), rounds_int = sum(r_i, na.rm = TRUE),
-           districts_int = nd(a$dkey[a$oth]))
-    })
     meas_metrics <- shiny::reactive({ a <- Af(); if (is.null(a)) list() else grp_calc(a, a$meas, a$meas_cv) })
     oth_metrics <- shiny::reactive({
       a <- Af(); if (is.null(a)) return(list())
@@ -679,7 +680,7 @@ snap_server <- function(id, blocks = NULL, files = SNAP_FILES) {
     })
 
     yearly <- shiny::reactive({
-      a <- by_vacc(Ac()); m <- Mc(); s <- Sc()
+      a <- by_vacc(by_ctype(Ac())); m <- Mc(); s <- Sc()
       yrs <- sort(unique(c(a$year, m$year)))
       yrs <- yrs[!is.na(yrs) & yrs >= 2020]
       cv <- vapply(yrs, function(y) { x <- a$cv[!is.na(a$year) & a$year == y & !is.na(a$cv)]; if (length(x)) mean(x >= 0.95) else NA_real_ }, numeric(1))
@@ -753,7 +754,7 @@ snap_server <- function(id, blocks = NULL, files = SNAP_FILES) {
     output$sec_admin <- shiny::renderUI({
       r <- adm_metrics()
       if (!length(r)) return(shiny::div(class = "alert alert-warning",
-        paste0("No administrative data for this selection (", vacc_label(), ").")))
+        paste0("No administrative data for this selection (", vacc_label(), ", ", SNAP_CTYPE[[sel_ctype()]], ").")))
       mix <- r$mix; tot <- sum(mix[c("nopv", "bopv", "both")])
       pc <- function(x) if (tot > 0) x / tot else NA_real_
       cols <- c(nopv = "#0072B2", bopv = "#D55E00", both = "#009E73")
@@ -830,43 +831,13 @@ snap_server <- function(id, blocks = NULL, files = SNAP_FILES) {
         snap_card("Districts reached", snap_fmt(r$districts), "unique, any intervention, any round", "map-marker-alt", "#009E73", snap_full(r$districts)))
     })
 
-    # ---- campaign type and integration ----------------------------------------------
-    output$sec_types <- shiny::renderUI({
-      r <- type_metrics()
-      if (!length(r) || r$camp == 0) return(shiny::div(class = "alert alert-warning", "No campaigns for this selection."))
-      b <- r$by
-      sub <- function(x) paste0(snap_full(x[["rounds"]]), " rounds \u00b7 ", snap_full(x[["camp_int"]]), " integrated")
-      pc <- function(x) if (r$camp > 0) x / r$camp else NA_real_
-      cols <- c(nid = "#0072B2", snid = "#D55E00", none = "#9CA3AF")
-      lab <- c(nid = "NID (national)", snid = "sNID (subnational)", none = "Type not in the campaign name")
-      stack <- shiny::div(class = "snap-stack", lapply(names(cols), function(k)
-        shiny::div(class = "snap-seg", style = sprintf("width:%.2f%%;background:%s;--c:%s;", 100 * b[[k]][["camp"]] / r$camp, cols[[k]], cols[[k]]),
-                   title = paste0(lab[[k]], ": ", b[[k]][["camp"]]))))
-      legend <- shiny::div(class = "snap-legend", lapply(names(cols), function(k)
-        shiny::div(class = "snap-lrow",
-          shiny::span(shiny::span(class = "dot", style = paste0("background:", cols[[k]], ";--c:", cols[[k]], ";")),
-                      paste0(lab[[k]], " \u2013 ", b[[k]][["camp_int"]], " integrated")),
-          shiny::span(class = "n", b[[k]][["camp"]]), shiny::span(class = "p", snap_pct(pc(b[[k]][["camp"]]))))))
-      shiny::tagList(
-        shiny::div(class = "snap-grid snap-grid-6",
-          snap_card("NID campaigns", snap_full(b$nid[["camp"]]), sub(b$nid), "flag", "#0072B2", snap_full(b$nid[["camp"]])),
-          snap_card("sNID campaigns", snap_full(b$snid[["camp"]]), sub(b$snid), "flag", "#D55E00", snap_full(b$snid[["camp"]])),
-          snap_card("Type not in the name", snap_full(b$none[["camp"]]), sub(b$none), "question-circle", "#9CA3AF", snap_full(b$none[["camp"]])),
-          snap_card("Integrated campaigns", snap_full(r$camp_int), paste0(snap_pct(pc(r$camp_int)), " of ", snap_full(r$camp), " campaigns"), "link", "#009E73", snap_full(r$camp_int)),
-          snap_card("Integrated rounds", snap_full(r$rounds_int), paste0("of ", snap_full(r$rounds), " rounds"), "redo-alt", "#009E73", snap_full(r$rounds_int)),
-          snap_card("Integrated districts", snap_fmt(r$districts_int), "unique, any intervention, any round", "map-marker-alt", "#009E73", snap_full(r$districts_int))),
-        shiny::div(class = "snap-split snap-split-1",
-          shiny::div(class = "snap-panel", shiny::tags$h4("Campaigns by type"), stack, legend,
-            shiny::div(class = "snap-note", "Campaigns of the selection, all vaccines. The type comes from the campaign name; campaigns named before the NID / sNID labels were introduced show as type not stated."))))
-    })
-
     # ---- section: trends ------------------------------------------------------------------
     output$sec_charts <- shiny::renderUI({
       y <- yearly()
       if (!length(y$years)) return(NULL)
       lab <- as.character(y$years)
       shiny::tagList(
-        snap_section("Trends by year", "country and vaccine filters apply, year filter does not"),
+        snap_section("Trends by year", "country, vaccine and campaign type filters apply, year filter does not"),
         shiny::div(class = "snap-split",
           shiny::div(class = "snap-panel", shiny::tags$h4("Doses administered (millions)"),
             snap_bars(lab, list(y$doses / 1e6), "#0072B2", fmt = function(v) sprintf("%.0f", v))),
@@ -895,20 +866,20 @@ snap_server <- function(id, blocks = NULL, files = SNAP_FILES) {
             shiny::tags$li(shiny::HTML("<b>Doses administered</b>: total vaccinated in the administrative data, all rounds. <b>Children vaccinated</b>: same method as the Admin Data Overview (largest monthly total per country, summed), which avoids counting a child again in every round.")),
             shiny::tags$li(shiny::HTML("<b>Vaccine type</b>: the selector above the delivery cards filters the administrative records by vaccine (nOPV2, bOPV, nOPV2 + bOPV, IPV, mOPV); it also applies to the delivery trend charts. The Independent monitoring cards do not depend on it, as the LQAS and IM repositories hold no vaccine field.")),
             shiny::tags$li(shiny::HTML("<b>Measles and other interventions</b>: recorded in the administrative data of the polio campaigns that carried them (integrated campaigns); each group counts only the district-rounds where it was delivered. Measles coverage is doses divided by the measles target population, as for polio. Other interventions = vitamin A, deparasitization and yellow fever (no other intervention has data); IPV is shown under Polio.")),
-            shiny::tags$li(shiny::HTML("<b>NID / sNID</b>: read from the campaign name (NID = national, sNID = subnational); campaigns whose name has no such label are shown as type not stated. <b>Integrated campaign</b>: a campaign that delivered measles, vitamin A, deparasitization or yellow fever in at least one district-round together with polio vaccine.")),
+            shiny::tags$li(shiny::HTML("<b>Campaign type</b>: NID (national) and sNID (subnational) are read from the campaign name; older campaign names carry no type and only appear under All campaigns and Integrated. <b>Integrated</b>: campaigns that delivered measles, vitamin A, deparasitization or yellow fever in at least one district-round together with polio vaccine. The selector applies to all the Campaign delivery groups and to the delivery trend charts.")),
             shiny::tags$li(shiny::HTML("<b>95% coverage</b>: share of district-rounds with administrative coverage of at least 95%.")),
             shiny::tags$li(shiny::HTML("<b>Campaign</b>: unique country + response. A campaign is <i>both</i> when it used nOPV and bOPV (in the same or different rounds).")))))
     })
 
     # ---- csv ----------------------------------------------------------------------------------
     snapshot_table <- shiny::reactive({
-      r <- im_metrics(); a <- adm_metrics(); mt <- meas_metrics(); ot <- oth_metrics(); ty <- type_metrics()
+      r <- im_metrics(); a <- adm_metrics(); mt <- meas_metrics(); ot <- oth_metrics()
       f <- function(sec, metric, val, note = "") data.frame(Section = sec, Metric = metric, Value = val, Note = note, stringsAsFactors = FALSE)
       rg <- sel_range()
       rg_txt <- if (is.null(rg)) "All" else paste(ifelse(is.na(rg[1]), "...", format(rg[1], "%Y-%m-%d")), "to", ifelse(is.na(rg[2]), "...", format(rg[2], "%Y-%m-%d")))
       sel <- paste0("Year: ", if (length(input$year)) paste(input$year, collapse = ",") else "All",
                     " | Date range: ", rg_txt,
-                    " | Vaccine type: ", vacc_label(), " | Block: ", input$block, " | Countries: ", if (length(input$country)) paste(input$country, collapse = ", ") else "All")
+                    " | Vaccine type: ", vacc_label(), " | Campaign type: ", SNAP_CTYPE[[sel_ctype()]], " | Block: ", input$block, " | Countries: ", if (length(input$country)) paste(input$country, collapse = ", ") else "All")
       rows <- list(
         f("Selection", "Filters", NA, sel),
         f("Campaign delivery - polio", "Doses administered", a$doses), f("Campaign delivery - polio", "Children vaccinated", a$children, "Admin Data Overview method"),
@@ -927,10 +898,6 @@ snap_server <- function(id, blocks = NULL, files = SNAP_FILES) {
         f("Campaign delivery - other interventions", "Vitamin A", ot$vita), f("Campaign delivery - other interventions", "Deparasitization", ot$dewo),
         f("Campaign delivery - other interventions", "Yellow fever", ot$yf),
         f("Campaign delivery - other interventions", "Campaigns implemented", ot$campaigns), f("Campaign delivery - other interventions", "Districts reached", ot$districts),
-        f("Campaign delivery - type and integration", "NID campaigns", ty$by$nid[["camp"]]), f("Campaign delivery - type and integration", "sNID campaigns", ty$by$snid[["camp"]]),
-        f("Campaign delivery - type and integration", "Campaigns, type not in the name", ty$by$none[["camp"]]),
-        f("Campaign delivery - type and integration", "Integrated campaigns", ty$camp_int), f("Campaign delivery - type and integration", "Integrated rounds", ty$rounds_int),
-        f("Campaign delivery - type and integration", "Integrated districts", ty$districts_int),
         f("Independent monitoring", "ONA submissions (IM + LQAS)", r$sub),
         f("Independent monitoring", "ONA submissions - IM", r$sub_i), f("Independent monitoring", "ONA submissions - LQAS", r$sub_l),
         f("Independent monitoring", "Countries", r$countries), f("Independent monitoring", "Provinces", r$provinces),
