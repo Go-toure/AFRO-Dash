@@ -6469,7 +6469,7 @@ ui_for_block <- function() dashboardPage(
                         div(
                           style = "text-align:center;",
                           shinycssloaders::withSpinner(
-                            plotOutput("perf_maps", height = "auto", width = "100%"),
+                            plotOutput("perf_maps", height = "650px", width = "100%"),
                             type = 8,
                             color = "#0072BC",
                             size = 1.2
@@ -10819,11 +10819,6 @@ server <- function(input, output, session) {
   output$perf_maps <- renderPlot({
     req(district_perf_analysis())
     district_perf_analysis()$multiplot
-  }, height = function() {
-    w <- session$clientData$output_perf_maps_width
-    if (is.null(w) || !is.finite(w) || w < 200) w <- 1000
-    res <- tryCatch(district_perf_analysis(), error = function(e) NULL)
-    max(260, round(w * perf_maps_size(res, width = 16) / 16))
   })
   
   # ---- Stacked bars: share of results by band; country -> province -> district follows the selection of the analysis ----
