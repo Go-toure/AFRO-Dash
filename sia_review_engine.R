@@ -115,7 +115,7 @@ IND <- tribble(
   "LQ2",  "LQAS verification",  "LQAS accepted",             "At least {lqas_pass_std}% of the LQAS districts pass"
 )
 IND$standard_text <- map_chr(IND$standard_text, function(s) {
-  str_replace_all(s, "\\{(\\w+)\\}", function(m) as.character(CFG[[str_remove_all(m, "[{}]")]]))
+  str_replace_all(s, "\\{(\\w+)\\}", function(m) vapply(str_remove_all(m, "[{}]"), function(k) paste(as.character(CFG[[k]]), collapse = ""), character(1), USE.NAMES = FALSE))   # one value per match, also when stringr hands the whole vector of matches (stringr >= 1.6)
 })
 
 # ----------------------------------------------------------------------------- 3. HELPERS

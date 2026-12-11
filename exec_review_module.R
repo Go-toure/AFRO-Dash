@@ -124,6 +124,8 @@ ER_SHOW_STD_EXTRA <- FALSE
 ER_SHOW_PROFILE <- FALSE
 # The table at the bottom of Campaign geography is switched off (the bar chart and the map stay).
 ER_SHOW_GEO_TABLE <- FALSE
+# The table under "Coverage by country" (Virus covered tab) is switched off.
+ER_SHOW_VIRUS_TABLE <- FALSE
 er_tab_if <- function(show, ...) if (isTRUE(show)) shiny::tabPanel(...) else NULL
 ER_TABS <- c(overview = "Overview", standards = "Standards by round", geography = "Campaign geography", pending = "Pending admin data", virus = "Virus detections", vcovered = "Virus covered", profile = "Country profile")
 
@@ -392,16 +394,20 @@ er_body_ui <- function(ns) {
       shiny::tabPanel(ER_TABS[["vcovered"]], value = "vcovered", shiny::br(),
         shiny::uiOutput(ns("vc_note")),
         shiny::tabsetPanel(id = ns("vc_sub"), type = "pills",
-          shiny::tabPanel("Coverage by country", shiny::br(),
-            P("Virus detections and the rounds that followed", "Click a bar to see the provincial timeline of the country.", shiny::uiOutput(ns("virus_ui")), D("virusbar", "virus_bar", "virus_coverage_by_country")),
-            P("Table", NULL, DT::DTOutput(ns("virus_tbl")), D("virus", NULL, "virus_by_country"))),
           shiny::tabPanel("Provincial timeline", shiny::br(),
+            shiny::div(class = "er-filters", style = "padding-bottom:0;",
+              shiny::selectInput(ns("vt_country"), "Country", choices = NULL)),
+            P("Provincial distribution of poliovirus detections and SIAs implemented", "Dots = detections by onset date; lines = round start by province and vaccine (the chart of the review report). The interactive version, with filters, is in the next tab.", shiny::uiOutput(ns("vt_ui")), D("vt", NULL, "provincial_timeline_report"))),
+          shiny::tabPanel("Interactive timeline", shiny::br(),
             shiny::div(class = "er-filters", style = "padding-bottom:0;",
               shiny::selectInput(ns("tl_country"), "Country", choices = NULL),
               shiny::selectInput(ns("tl_from"), "From year", choices = 2023:as.integer(format(Sys.Date(), "%Y")), selected = 2023),
               shiny::checkboxGroupInput(ns("tl_show"), "Show", c("Detections" = "det", "Rounds" = "rnd"), selected = c("det", "rnd"), inline = TRUE),
               shiny::selectizeInput(ns("tl_virus"), "Virus type", choices = NULL, multiple = TRUE, options = list(placeholder = "All types"))),
-            P("Provincial timeline", "Dots = detections by onset date; marks = round starts by province and vaccine. Hover for details, drag to zoom, double-click to reset.", shiny::uiOutput(ns("tl_ui")), D("tl", "tl_plot", "provincial_timeline"))))),
+            P("Interactive timeline", "Dots = detections by onset date; marks = round starts by province and vaccine. Hover for details, drag to zoom, double-click to reset.", shiny::uiOutput(ns("tl_ui")), D("tl", "tl_plot", "provincial_timeline"))),
+          shiny::tabPanel("Coverage by country", shiny::br(),
+            P("Virus detections and the rounds that followed", "Click a bar to see the provincial timeline of the country.", shiny::uiOutput(ns("virus_ui")), D("virusbar", "virus_bar", "virus_coverage_by_country")),
+            if (ER_SHOW_VIRUS_TABLE) P("Table", NULL, DT::DTOutput(ns("virus_tbl")), D("virus", NULL, "virus_by_country"))))),
       er_tab_if(ER_SHOW_PROFILE, ER_TABS[["profile"]], value = "profile", shiny::br(),
         shiny::uiOutput(ns("profile_head")),
         shiny::selectInput(ns("profile_country"), "Country", choices = NULL),
@@ -460,7 +466,7 @@ er_server <- function(id) {
       cs <- sort(unique(b$res$camp$country)); shiny::updateSelectizeInput(session, "country", choices = cs, selected = intersect(input$country, cs), server = FALSE)
       vs <- sort(unique(b$res$camp$vaccine[nzchar(b$res$camp$vaccine)])); shiny::updateSelectInput(session, "vaccine", choices = c("All", vs), selected = if (input$vaccine %in% vs) input$vaccine else "All")
       shiny::updateSelectInput(session, "profile_country", choices = cs, selected = focus() %||% cs[1])
-      vc <- b$res$virus$Country; shiny::updateSelectInput(session, "tl_country", choices = vc, selected = if (isTRUE(input$tl_country %in% vc)) input$tl_country else vc[1])
+      vc <- b$res$virus$Country; shiny::updateSelectInput(session, "tl_country", choices = vc, selected = if (isTRUE(input$tl_country %in% vc)) input$tl_country else vc[1]); shiny::updateSelectInput(session, "vt_country", choices = vc, selected = if (isTRUE(input$vt_country %in% vc)) input$vt_country else vc[1])
       vt <- sort(unique(b$res$vir$virus)); shiny::updateSelectizeInput(session, "tl_virus", choices = vt)
     })
     shiny::observeEvent(input$reset, {
@@ -773,6 +779,16 @@ er_server <- function(id) {
     }
     output$tl_ui <- shiny::renderUI({ tl <- tl_data(input$tl_country); n <- if (is.null(tl)) 8 else length(tl$provs); plotly::plotlyOutput(ns("tl_plot"), height = sprintf("%dpx", max(380, 120 + 22 * n))) })
     output$tl_plot <- plotly::renderPlotly({ shiny::req(input$tl_country); timeline_plot(input$tl_country, input$tl_from %||% 2023, input$tl_show, input$tl_virus) })
+    # the same chart as in the review report (ggplot), shown first in the Virus covered tab
+    vt_gg <- shiny::reactive({ cn <- input$vt_country; shiny::req(cn, nzchar(cn)); tl <- tl_data(cn); if (is.null(tl)) NULL else eng()$ch_virus_timeline(tl, cn) })
+    output$vt_ui <- shiny::renderUI({
+      cn <- input$vt_country; tl <- if (is.null(cn) || !nzchar(cn)) NULL else tl_data(cn)
+      if (is.null(tl)) return(shiny::tags$p(class = "er-hint", "No detection with a province for this country."))
+      shiny::plotOutput(ns("vt_plot"), height = sprintf("%dpx", round(max(360, (0.36 * length(tl$provs) + 2.2) * 90))))
+    })
+    output$vt_plot <- shiny::renderPlot({ g <- vt_gg(); shiny::req(g); g }, res = 96)
+    shiny::observeEvent(input$tl_country, { if (!identical(input$vt_country, input$tl_country)) shiny::updateSelectInput(session, "vt_country", selected = input$tl_country) }, ignoreInit = TRUE)
+    shiny::observeEvent(input$vt_country, { if (!identical(input$vt_country, input$tl_country)) shiny::updateSelectInput(session, "tl_country", selected = input$vt_country) }, ignoreInit = TRUE)
 
     # ---- Country profile (the drill-down page) ----
     prof <- shiny::reactive({ cn <- input$profile_country; shiny::req(nzchar(cn %||% "")); cn })
@@ -1012,6 +1028,8 @@ er_server <- function(id) {
     reg("pendbar", pend_df, "pending_districts_by_round", "Districts still pending, by round")
     reg("virusbar", virus_df, "virus_coverage_by_country", "Virus detections and the rounds that followed"); reg("obmap", virus_df, "outbreak_countries_map", "Countries in active outbreak")
     reg("obprov", ob_prov_df, "outbreak_provinces_map", "Provinces with detections"); reg("tl", function() tl_tables(input$tl_country, input$tl_from %||% 2023, input$tl_virus), "provincial_timeline", "Provincial timeline")
+    reg("vt", function() tl_tables(input$vt_country, 2023, NULL), "provincial_timeline_report", "Provincial timeline")
+    output$img_vt <- shiny::downloadHandler(filename = nmf("provincial_timeline_report", "png"), content = function(f) { cn <- input$vt_country; tl <- tl_data(cn); d <- eng()$virus_timeline_dim(tl); er_png(eng()$ch_virus_timeline(tl, cn), f, d[1], d[2]) })
     reg("profmap", function() prov_status(cur_round()), "country_provinces_map", "Provinces that took part"); reg("proftl", function() tl_tables(prof(), 2023, NULL), "country_provincial_timeline", "Provincial timeline")
     # tables: picture and Excel
     reg("std", rounds_df, "standards_by_round", "Standards by round", TRUE); reg("country", country_df, "country_scores", "Latest score by country", TRUE)
