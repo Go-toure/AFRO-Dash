@@ -126,6 +126,8 @@ ER_SHOW_PROFILE <- FALSE
 ER_SHOW_GEO_TABLE <- FALSE
 # The table under "Coverage by country" (Virus covered tab) is switched off.
 ER_SHOW_VIRUS_TABLE <- FALSE
+# The "Detections by province" table under the outbreak maps is switched off.
+ER_SHOW_OB_TABLE <- FALSE
 er_tab_if <- function(show, ...) if (isTRUE(show)) shiny::tabPanel(...) else NULL
 ER_TABS <- c(overview = "Overview", standards = "Standards by round", geography = "Campaign geography", pending = "Pending admin data", virus = "Virus detections", vcovered = "Virus covered", profile = "Country profile")
 
@@ -390,7 +392,7 @@ er_body_ui <- function(ns) {
             shiny::div(class = "er-split",
               P("Countries in active outbreak", "Click a country to see its provinces. Hover for the detections by virus type and the coverage.", plotly::plotlyOutput(ns("ob_map"), height = "470px"), shiny::uiOutput(ns("ob_legend")), D("obmap", "ob_map", "outbreak_countries_map")),
               P("Provinces with detections", NULL, shiny::uiOutput(ns("ob_head")), plotly::plotlyOutput(ns("ob_prov"), height = "430px"), D("obprov", "ob_prov", "outbreak_provinces_map"))),
-            P("Detections by province", "The selected country, same window as the maps.", DT::DTOutput(ns("ob_tbl")), D("obtbl", NULL, "outbreak_provinces")))))),
+            if (ER_SHOW_OB_TABLE) P("Detections by province", "The selected country, same window as the maps.", DT::DTOutput(ns("ob_tbl")), D("obtbl", NULL, "outbreak_provinces")))))),
       shiny::tabPanel(ER_TABS[["vcovered"]], value = "vcovered", shiny::br(),
         shiny::uiOutput(ns("vc_note")),
         shiny::tabsetPanel(id = ns("vc_sub"), type = "pills",
