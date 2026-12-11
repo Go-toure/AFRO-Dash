@@ -375,7 +375,7 @@ body:not(.dark-mode) .snap-hero p, body:not(.dark-mode) .snap-asof { color: #4b5
 .snap-meter { height: 4px; background: rgba(148,163,184,.20); }
 .snap-sec { margin: 14px 2px 8px 2px; }
 .snap-sec h3 { font-size: 12.5px; font-weight: 600; letter-spacing: .9px; color: var(--kpi-subtext, #6b7280); }
-.snap-sec .snap-rule { background: rgba(148,163,184,.22); }
+.snap-sec .snap-rule { height: 3px; border-radius: 2px; background: rgba(0,114,178,.40); }
 .snap-sec .snap-tag { border-color: rgba(148,163,184,.28); font-size: 10.5px; }
 .snap-panel { border-radius: 12px; padding: 12px 14px; }
 .snap-panel h4 { font-weight: 600; font-size: 12px; }
