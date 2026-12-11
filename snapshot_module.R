@@ -9,7 +9,7 @@
 #                            children sampled / vaccinated, campaigns, rounds
 #   Campaign delivery      : doses administered, children vaccinated, campaigns,
 #                            rounds, % of district-rounds >= 95% admin coverage,
-#                            campaigns by vaccine (nOPV only / bOPV only / both)
+#                            campaigns by vaccine (nOPV only / bOPV only / co-administration)
 #
 # Data (all read from input/, nothing from the network):
 #   AFRO_LQAS_data_c.rds   LQAS repository (district-round)
@@ -110,7 +110,7 @@ SNAP_SHOW_VTABLE <- FALSE
 SNAP_SHOW_ONA <- FALSE        # "ONA submissions" in Independent monitoring
 SNAP_SHOW_OTH_SUMMARY <- FALSE # "Campaigns implemented" and "Districts reached" in Other interventions
 SNAP_SHOW_MEAS_CV <- FALSE    # "District-rounds >= 95% coverage" in the Measles group
-SNAP_VACC <- c(nopv = "nOPV2", bopv = "bOPV", both = "nOPV2 + bOPV (both)", ipv = "IPV", mopv = "mOPV2")
+SNAP_VACC <- c(nopv = "nOPV2", bopv = "bOPV", both = "Co-administration", ipv = "IPV", mopv = "mOPV2")
 snap_vtype <- function(v) {
   k <- toupper(gsub("[^A-Za-z0-9]", "", as.character(v)))
   hn <- grepl("NOPV", k); hb <- grepl("BOPV", k)
@@ -764,7 +764,7 @@ snap_server <- function(id, blocks = NULL, files = SNAP_FILES) {
       mix <- r$mix; tot <- sum(mix[c("nopv", "bopv", "both")])
       pc <- function(x) if (tot > 0) x / tot else NA_real_
       cols <- c(nopv = "#0072B2", bopv = "#D55E00", both = "#009E73")
-      lab <- c(nopv = "nOPV only", bopv = "bOPV only", both = "nOPV + bOPV (both)")
+      lab <- c(nopv = "nOPV only", bopv = "bOPV only", both = "nOPV + bOPV co-administration")
       stack <- shiny::div(class = "snap-stack", lapply(names(cols), function(k)
         shiny::div(class = "snap-seg", style = sprintf("width:%.2f%%;background:%s;--c:%s;", if (tot > 0) 100 * mix[[k]] / tot else 0, cols[[k]], cols[[k]]),
                    title = paste0(lab[[k]], ": ", mix[[k]]))))
@@ -803,7 +803,7 @@ snap_server <- function(id, blocks = NULL, files = SNAP_FILES) {
                     "bullseye", "#E69F00", meter = r$cv_p)),
         shiny::div(class = "snap-split snap-split-1",
           if (SNAP_SHOW_VTABLE) vtab,
-          if (!only) shiny::div(class = "snap-panel", shiny::tags$h4("Campaigns by vaccine (nOPV only / bOPV only / both)"), stack, legend,
+          if (!only) shiny::div(class = "snap-panel", shiny::tags$h4("Campaigns by vaccine (nOPV only / bOPV only / co-administration)"), stack, legend,
                      if (!is.null(other_txt)) shiny::div(class = "snap-note", other_txt))
         )
       )
@@ -872,7 +872,7 @@ snap_server <- function(id, blocks = NULL, files = SNAP_FILES) {
             shiny::tags$li(shiny::HTML("<b>Households</b>: IM households visited. <b>Children sampled / vaccinated</b>: LQAS children sampled and found vaccinated plus IM children under five present and finger-marked.")),
             shiny::tags$li(shiny::HTML("<b>Countries, provinces, districts</b>: unique values across the LQAS and IM repositories (names matched ignoring accents and punctuation). Settlements and facilities are counted per source, so a facility monitored by both IM and LQAS is counted in each.")),
             shiny::tags$li(shiny::HTML("<b>Doses administered</b>: total vaccinated in the administrative data, all rounds. <b>Children vaccinated</b>: same method as the Admin Data Overview (largest monthly total per country, summed), which avoids counting a child again in every round.")),
-            shiny::tags$li(shiny::HTML("<b>Vaccine type</b>: the selector above the delivery cards filters the administrative records by vaccine (nOPV2, bOPV, nOPV2 + bOPV, IPV, mOPV2); it also applies to the delivery trend charts. The Independent monitoring cards do not depend on it, as the LQAS and IM repositories hold no vaccine field.")),
+            shiny::tags$li(shiny::HTML("<b>Vaccine type</b>: the selector above the delivery cards filters the administrative records by vaccine (nOPV2, bOPV, co-administration = nOPV2 + bOPV in the same record, IPV, mOPV2); it also applies to the delivery trend charts. The Independent monitoring cards do not depend on it, as the LQAS and IM repositories hold no vaccine field.")),
             shiny::tags$li(shiny::HTML("<b>Measles and other interventions</b>: recorded in the administrative data of the polio campaigns that carried them (integrated campaigns); each group counts only the district-rounds where it was delivered. Measles coverage is doses divided by the measles target population, as for polio. Other interventions = vitamin A, STH (soil-transmitted helminths) and yellow fever (no other intervention has data); IPV is shown under Polio.")),
             shiny::tags$li(shiny::HTML("<b>Campaign type</b>: NID (national) and sNID (subnational) are read from the campaign name; older campaign names carry no type and only appear under All campaigns and Integrated. <b>Integrated</b>: campaigns that delivered measles, vitamin A, STH or yellow fever in at least one district-round together with polio vaccine. The selector applies to all the Campaign delivery groups and to the delivery trend charts.")),
             shiny::tags$li(shiny::HTML("<b>95% coverage</b>: share of district-rounds with administrative coverage of at least 95%.")),
