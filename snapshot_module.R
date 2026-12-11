@@ -106,6 +106,10 @@ snap_vfam <- function(v) {
 # that are none of these (MR) only appear under "All vaccines".
 # Table "Delivery by vaccine type" under the cards: switched off for now (set TRUE to show it again).
 SNAP_SHOW_VTABLE <- FALSE
+# two cards switched off for now (set to TRUE to show them again)
+SNAP_SHOW_ONA <- FALSE        # "ONA submissions" in Independent monitoring
+SNAP_SHOW_OTH_SUMMARY <- FALSE # "Campaigns implemented" and "Districts reached" in Other interventions
+SNAP_SHOW_MEAS_CV <- FALSE    # "District-rounds >= 95% coverage" in the Measles group
 SNAP_VACC <- c(nopv = "nOPV2", bopv = "bOPV", both = "nOPV2 + bOPV (both)", ipv = "IPV", mopv = "mOPV2")
 snap_vtype <- function(v) {
   k <- toupper(gsub("[^A-Za-z0-9]", "", as.character(v)))
@@ -671,6 +675,7 @@ snap_server <- function(id, blocks = NULL, files = SNAP_FILES) {
       r$vita <- sum(a$vita, na.rm = TRUE); r$dewo <- sum(a$dewo, na.rm = TRUE); r$yf <- sum(a$yf, na.rm = TRUE)
       r$d_vita <- nd(a$dkey[!is.na(a$vita) & a$vita > 0]); r$d_dewo <- nd(a$dkey[!is.na(a$dewo) & a$dewo > 0])
       r$d_yf <- nd(a$dkey[!is.na(a$yf) & a$yf > 0])
+      r$c_vita <- nd(a$country[!is.na(a$vita) & a$vita > 0]); r$c_dewo <- nd(a$country[!is.na(a$dewo) & a$dewo > 0]); r$c_yf <- nd(a$country[!is.na(a$yf) & a$yf > 0])
       r
     })
     # one line per vaccine type (all types shown whatever the selector says)
@@ -727,7 +732,7 @@ snap_server <- function(id, blocks = NULL, files = SNAP_FILES) {
       shiny::tagList(
         snap_section("Independent monitoring", "LQAS + IM repositories & ONA"),
         shiny::div(class = "snap-grid",
-          snap_card("ONA submissions", snap_fmt(r$sub), if (pend) pend_sub else cap(snap_fmt(r$sub_i), snap_fmt(r$sub_l)),
+          if (SNAP_SHOW_ONA) snap_card("ONA submissions", snap_fmt(r$sub), if (pend) pend_sub else cap(snap_fmt(r$sub_i), snap_fmt(r$sub_l)),
                     "cloud-upload-alt", "#0072B2", snap_full(r$sub), pending = pend),
           snap_card("Countries", snap_fmt(r$countries), cap(snap_fmt(r$countries_i), snap_fmt(r$countries_l)),
                     "globe-africa", "#009E73", snap_full(r$countries)),
@@ -814,7 +819,7 @@ snap_server <- function(id, blocks = NULL, files = SNAP_FILES) {
         snap_card("Campaigns implemented", snap_fmt(r$campaigns), paste0(snap_full(r$countries), " countries"), "bullhorn", "#009E73", snap_full(r$campaigns)),
         snap_card("Rounds implemented", snap_fmt(r$rounds), "campaign rounds", "redo-alt", "#009E73", snap_full(r$rounds)),
         snap_card("Districts reached", snap_fmt(r$districts), "unique, any round", "map-marker-alt", "#009E73", snap_full(r$districts)),
-        snap_card("District-rounds >= 95% coverage", snap_pct(r$cv_p),
+        if (SNAP_SHOW_MEAS_CV) snap_card("District-rounds >= 95% coverage", snap_pct(r$cv_p),
                   shiny::HTML(sprintf("<b>%s</b> of %s with admin coverage", snap_full(r$cv_95), snap_full(r$cv_n))),
                   "bullseye", "#E69F00", meter = r$cv_p))
     })
@@ -823,15 +828,15 @@ snap_server <- function(id, blocks = NULL, files = SNAP_FILES) {
     output$sec_other <- shiny::renderUI({
       r <- oth_metrics()
       if (!length(r)) return(shiny::div(class = "alert alert-warning", "No other intervention with the campaigns for this selection."))
-      dd <- function(n) paste0(snap_full(n), " districts")
+      dd <- function(n, k) paste0(snap_full(n), " districts \u00b7 ", snap_full(k), if (isTRUE(k == 1)) " country" else " countries")
       shiny::div(class = "snap-grid snap-grid-6",
         snap_card("Doses / treatments delivered", snap_fmt(r$doses), "vitamin A + STH + yellow fever", "syringe", "#0072B2", snap_full(r$doses)),
-        snap_card("Vitamin A", snap_fmt(r$vita), dd(r$d_vita), "capsules", "#0072B2", snap_full(r$vita)),
-        snap_card("STH", snap_fmt(r$dewo), dd(r$d_dewo), "pills", "#0072B2", snap_full(r$dewo)),
-        snap_card("Yellow fever", snap_fmt(r$yf), dd(r$d_yf), "syringe", "#0072B2", snap_full(r$yf)),
-        snap_card("Campaigns implemented", snap_fmt(r$campaigns),
+        snap_card("Vitamin A", snap_fmt(r$vita), dd(r$d_vita, r$c_vita), "capsules", "#0072B2", snap_full(r$vita)),
+        snap_card("STH", snap_fmt(r$dewo), dd(r$d_dewo, r$c_dewo), "pills", "#0072B2", snap_full(r$dewo)),
+        snap_card("Yellow fever", snap_fmt(r$yf), dd(r$d_yf, r$c_yf), "syringe", "#0072B2", snap_full(r$yf)),
+        if (SNAP_SHOW_OTH_SUMMARY) snap_card("Campaigns implemented", snap_fmt(r$campaigns),
                   paste0(snap_full(r$rounds), " rounds \u00b7 ", snap_full(r$countries), " countries"), "bullhorn", "#009E73", snap_full(r$campaigns)),
-        snap_card("Districts reached", snap_fmt(r$districts), "unique, any intervention, any round", "map-marker-alt", "#009E73", snap_full(r$districts)))
+        if (SNAP_SHOW_OTH_SUMMARY) snap_card("Districts reached", snap_fmt(r$districts), "unique, any intervention, any round", "map-marker-alt", "#009E73", snap_full(r$districts)))
     })
 
     # ---- section: trends ------------------------------------------------------------------
