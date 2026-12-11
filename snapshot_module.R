@@ -100,6 +100,18 @@ snap_vfam <- function(v) {
          ifelse(grepl("MOPV", k), "mopv", ifelse(k == "MR", "mr", "other")))))
 }
 
+# Vaccine type used by the selector on the Campaign delivery section. One type per
+# administrative record, so the types add up: nOPV2, bOPV, nOPV2 + bOPV ("both"),
+# IPV (any label that contains IPV, e.g. nOPV2_bOPV_IPV) and mOPV (mOPV2). Records
+# that are none of these (MR) only appear under "All vaccines".
+SNAP_VACC <- c(nopv = "nOPV2", bopv = "bOPV", both = "nOPV2 + bOPV (both)", ipv = "IPV", mopv = "mOPV")
+snap_vtype <- function(v) {
+  k <- toupper(gsub("[^A-Za-z0-9]", "", as.character(v)))
+  hn <- grepl("NOPV", k); hb <- grepl("BOPV", k)
+  ifelse(grepl("IPV", k), "ipv", ifelse(hn & hb, "both", ifelse(hn, "nopv", ifelse(hb, "bopv",
+         ifelse(grepl("MOPV", k), "mopv", "other")))))
+}
+
 snap_fmt <- function(n, digits = 2) {
   if (is.null(n) || length(n) == 0 || is.na(n)) return("\u2014")
   a <- abs(n)
@@ -191,7 +203,7 @@ snap_load_all <- function(files = SNAP_FILES) {
     a <- data.frame(
       country = snap_canon_country(ad$Country, ref), province = chr(ad$Province), district = chr(ad$District),
       response = trimws(chr(ad$Response)), round = toupper(chr(ad$Round_Add)),
-      fam = snap_vfam(ad$Vaccine_type), date = suppressWarnings(as.Date(ad$SIA_date)),
+      fam = snap_vfam(ad$Vaccine_type), vt = snap_vtype(ad$Vaccine_type), date = suppressWarnings(as.Date(ad$SIA_date)),
       doses = num(ad$TotalNbrVaccPolio), cv = snap_official_cv(ad), stringsAsFactors = FALSE)
     a$year <- yr(a$date)
     a$month <- format(a$date, "%Y-%m")
@@ -284,6 +296,23 @@ SNAP_CSS <- "
 .snap-note summary { cursor: pointer; font-weight: 600; color: var(--kpi-text, #111827); }
 .snap-note li { margin-bottom: 3px; }
 .snap-pending { opacity: .75; }
+.snap-vacc { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; margin: 0 2px 10px 2px; }
+.snap-vacc-lab { font-size: 11px; letter-spacing: .6px; text-transform: uppercase; color: var(--kpi-subtext, #6b7280); }
+.snap-vacc .form-group { margin: 0; }
+.snap-vacc .shiny-options-group { display: flex; flex-wrap: wrap; gap: 6px; }
+.snap-vacc .radio-inline { margin: 0 !important; padding: 0 !important; }
+.snap-vacc .radio-inline input { position: absolute; opacity: 0; pointer-events: none; }
+.snap-vacc .radio-inline span { display: inline-block; padding: 5px 13px; border-radius: 999px; font-size: 13px; cursor: pointer;
+  border: 1px solid var(--kpi-border, rgba(148,163,184,.4)); background: var(--kpi-bg, #fff); color: var(--kpi-text, #111827); }
+.snap-vacc .radio-inline:hover span { border-color: #0072B2; }
+.snap-vacc .radio-inline input:checked + span { background: #0072B2; border-color: #0072B2; color: #fff; font-weight: 600; }
+.snap-vtable { width: 100%; border-collapse: collapse; font-size: 13px; font-variant-numeric: tabular-nums; }
+.snap-vtable th { text-align: right; font-size: 11px; font-weight: 600; letter-spacing: .5px; text-transform: uppercase;
+  color: var(--kpi-subtext, #6b7280); padding: 4px 8px; border-bottom: 1px solid var(--kpi-border, rgba(148,163,184,.4)); }
+.snap-vtable td { text-align: right; padding: 5px 8px; border-bottom: 1px solid rgba(148,163,184,.18); }
+.snap-vtable th:first-child, .snap-vtable td:first-child { text-align: left; }
+.snap-vtable tr.sel td { background: rgba(0,114,178,.10); font-weight: 600; }
+.snap-vtable tr.tot td { font-weight: 700; border-top: 2px solid var(--kpi-border, rgba(148,163,184,.4)); }
 @media print {
   .main-header, .main-sidebar, .snap-filters, .snap-actions, .dark-mode-toggle { display: none !important; }
   .content-wrapper, .right-side { margin-left: 0 !important; background: #fff !important; }
@@ -386,8 +415,8 @@ snap_ui <- function(id) {
         shiny::div(
           shiny::tags$h2("SIA at a Glance"),
           shiny::tags$p(if (exists("FOCUS_ACTIVE", mode = "function") && FOCUS_ACTIVE())
-                          paste0("WHO AFRO | ", focus_block(), " block | Independent monitoring (LQAS & IM) and campaign delivery")
-                        else "WHO AFRO | Independent monitoring (LQAS & IM) and campaign delivery"),
+                          paste0("WHO AFRO | ", focus_block(), " block | Campaign delivery and independent monitoring (LQAS & IM)")
+                        else "WHO AFRO | Campaign delivery and independent monitoring (LQAS & IM)"),
           shiny::uiOutput(ns("asof"))),
         shiny::div(class = "snap-actions",
           shiny::tags$button(type = "button", class = "btn btn-default", onclick = "window.print()",
@@ -404,8 +433,13 @@ snap_ui <- function(id) {
         shiny::actionButton(ns("reset"), "Reset", icon = shiny::icon("undo"), class = "btn-default",
                             style = "margin-bottom:10px;")),
       shiny::uiOutput(ns("range_note")),
-      shiny::uiOutput(ns("sec_im")),
+      snap_section("Campaign delivery", "Administrative data"),
+      shiny::div(class = "snap-vacc",
+        shiny::span(class = "snap-vacc-lab", "Vaccine type"),
+        shiny::radioButtons(ns("vacc"), NULL, inline = TRUE, selected = "all",
+                            choices = c("All vaccines" = "all", stats::setNames(names(SNAP_VACC), unname(SNAP_VACC))))),
       shiny::uiOutput(ns("sec_admin")),
+      shiny::uiOutput(ns("sec_im")),
       shiny::uiOutput(ns("sec_charts")),
       shiny::uiOutput(ns("notes"))
     )
@@ -439,6 +473,7 @@ snap_server <- function(id, blocks = NULL, files = SNAP_FILES) {
       shiny::updateDateRangeInput(session, "daterange", start = NA, end = NA)
       shiny::updateSelectInput(session, "block", selected = "All")
       shiny::updateSelectizeInput(session, "country", choices = all_countries, selected = character(0))
+      shiny::updateRadioButtons(session, "vacc", selected = "all")
     })
 
     # ---- selection -----------------------------------------------------------------
@@ -529,8 +564,16 @@ snap_server <- function(id, blocks = NULL, files = SNAP_FILES) {
       r
     })
 
-    adm_metrics <- shiny::reactive({
-      a <- Af(); r <- list()
+    # vaccine type selected on the Campaign delivery section ("all" = no filter)
+    sel_vacc <- shiny::reactive({ v <- input$vacc; if (is.null(v) || !v %in% names(SNAP_VACC)) "all" else v })
+    by_vacc <- function(d) {
+      v <- sel_vacc()
+      if (is.null(d) || v == "all") d else d[!is.na(d$vt) & d$vt == v, , drop = FALSE]
+    }
+    vacc_label <- shiny::reactive({ v <- sel_vacc(); if (v == "all") "All vaccines" else SNAP_VACC[[v]] })
+
+    adm_calc <- function(a) {
+      r <- list()
       if (is.null(a) || !nrow(a)) return(r)
       r$doses <- sum(a$doses, na.rm = TRUE)
       # same method as the Admin Data Overview: largest single-month total per
@@ -550,10 +593,17 @@ snap_server <- function(id, blocks = NULL, files = SNAP_FILES) {
       r$mix <- c(nopv = sum(cls == "nopv"), bopv = sum(cls == "bopv"), both = sum(cls == "both"), other = sum(cls == "other"))
       r$dmax <- suppressWarnings(max(a$date, na.rm = TRUE))
       r
+    }
+    adm_metrics <- shiny::reactive(adm_calc(by_vacc(Af())))
+    # one line per vaccine type (all types shown whatever the selector says)
+    adm_by_vacc <- shiny::reactive({
+      a <- Af()
+      lapply(c(stats::setNames("all", "All vaccines"), stats::setNames(names(SNAP_VACC), unname(SNAP_VACC))), function(v)
+        adm_calc(if (is.null(a) || v == "all") a else a[!is.na(a$vt) & a$vt == v, , drop = FALSE]))
     })
 
     yearly <- shiny::reactive({
-      a <- Ac(); m <- Mc(); s <- Sc()
+      a <- by_vacc(Ac()); m <- Mc(); s <- Sc()
       yrs <- sort(unique(c(a$year, m$year)))
       yrs <- yrs[!is.na(yrs) & yrs >= 2020]
       cv <- vapply(yrs, function(y) { x <- a$cv[!is.na(a$year) & a$year == y & !is.na(a$cv)]; if (length(x)) mean(x >= 0.95) else NA_real_ }, numeric(1))
@@ -626,8 +676,8 @@ snap_server <- function(id, blocks = NULL, files = SNAP_FILES) {
     # ---- section: campaign delivery -------------------------------------------------
     output$sec_admin <- shiny::renderUI({
       r <- adm_metrics()
-      if (!length(r)) return(shiny::tagList(snap_section("Campaign delivery", "Administrative data"),
-        shiny::div(class = "alert alert-warning", "No administrative data for this selection.")))
+      if (!length(r)) return(shiny::div(class = "alert alert-warning",
+        paste0("No administrative data for this selection (", vacc_label(), ").")))
       mix <- r$mix; tot <- sum(mix[c("nopv", "bopv", "both")])
       pc <- function(x) if (tot > 0) x / tot else NA_real_
       cols <- c(nopv = "#0072B2", bopv = "#D55E00", both = "#009E73")
@@ -640,10 +690,23 @@ snap_server <- function(id, blocks = NULL, files = SNAP_FILES) {
           shiny::span(shiny::span(class = "dot", style = paste0("background:", cols[[k]], ";--c:", cols[[k]], ";")), lab[[k]]),
           shiny::span(class = "n", mix[[k]]), shiny::span(class = "p", snap_pct(pc(mix[[k]]))))))
       other_txt <- if (mix[["other"]] > 0) paste0(mix[["other"]], " other campaign(s) (e.g. mOPV2) not shown.") else NULL
+      vl <- vacc_label(); only <- sel_vacc() != "all"
+      # table: one line per vaccine type
+      bv <- adm_by_vacc()
+      cell <- function(x, f = snap_full) if (is.null(x) || length(x) == 0 || is.na(x)) "\u2014" else f(x)
+      trow <- function(nm) { x <- bv[[nm]]
+        shiny::tags$tr(class = if (nm == "All vaccines") "tot" else if (only && identical(nm, vl)) "sel",
+          shiny::tags$td(nm), shiny::tags$td(cell(x$doses, snap_fmt)), shiny::tags$td(cell(x$children, snap_fmt)),
+          shiny::tags$td(cell(x$campaigns)), shiny::tags$td(cell(x$rounds)), shiny::tags$td(cell(x$districts)),
+          shiny::tags$td(if (length(x)) snap_pct(x$cv_p) else "\u2014")) }
+      vtab <- shiny::div(class = "snap-panel", shiny::tags$h4("Delivery by vaccine type"),
+        shiny::tags$table(class = "snap-vtable",
+          shiny::tags$thead(shiny::tags$tr(lapply(c("Vaccine type", "Doses", "Children vaccinated", "Campaigns", "Rounds", "Districts reached", "District-rounds >= 95%"), shiny::tags$th))),
+          shiny::tags$tbody(lapply(names(bv)[-1], trow), trow("All vaccines"))),
+        shiny::div(class = "snap-note", "One vaccine type per administrative record, so doses and districts-rounds add up to the total. Campaign and children counts do not add up: a campaign can use several vaccines, and children are counted per vaccine with the largest-month method. IPV = records whose vaccine label contains IPV (nOPV2_bOPV_IPV); MR records carry no polio doses."))
       shiny::tagList(
-        snap_section("Campaign delivery", "Administrative data"),
         shiny::div(class = "snap-grid snap-grid-6",
-          snap_card("Doses administered", snap_fmt(r$doses), "all rounds summed", "syringe", "#0072B2", snap_full(r$doses)),
+          snap_card("Doses administered", snap_fmt(r$doses), if (only) paste0(vl, ", all rounds summed") else "all rounds summed", "syringe", "#0072B2", snap_full(r$doses)),
           snap_card("Children vaccinated", snap_fmt(r$children),
                     "largest monthly total per country, summed", "child", "#0072B2", snap_full(r$children)),
           snap_card("Campaigns implemented", snap_fmt(r$campaigns), paste0(snap_full(r$countries), " countries"),
@@ -654,7 +717,8 @@ snap_server <- function(id, blocks = NULL, files = SNAP_FILES) {
                     shiny::HTML(sprintf("<b>%s</b> of %s with admin coverage", snap_full(r$cv_95), snap_full(r$cv_n))),
                     "bullseye", "#E69F00", meter = r$cv_p)),
         shiny::div(class = "snap-split snap-split-1",
-          shiny::div(class = "snap-panel", shiny::tags$h4("Campaigns by vaccine (nOPV only / bOPV only / both)"), stack, legend,
+          vtab,
+          if (!only) shiny::div(class = "snap-panel", shiny::tags$h4("Campaigns by vaccine (nOPV only / bOPV only / both)"), stack, legend,
                      if (!is.null(other_txt)) shiny::div(class = "snap-note", other_txt))
         )
       )
@@ -666,7 +730,7 @@ snap_server <- function(id, blocks = NULL, files = SNAP_FILES) {
       if (!length(y$years)) return(NULL)
       lab <- as.character(y$years)
       shiny::tagList(
-        snap_section("Trends by year", "country filter applies, year filter does not"),
+        snap_section("Trends by year", "country and vaccine filters apply, year filter does not"),
         shiny::div(class = "snap-split",
           shiny::div(class = "snap-panel", shiny::tags$h4("Doses administered (millions)"),
             snap_bars(lab, list(y$doses / 1e6), "#0072B2", fmt = function(v) sprintf("%.0f", v))),
@@ -693,6 +757,7 @@ snap_server <- function(id, blocks = NULL, files = SNAP_FILES) {
             shiny::tags$li(shiny::HTML("<b>Households</b>: IM households visited. <b>Children sampled / vaccinated</b>: LQAS children sampled and found vaccinated plus IM children under five present and finger-marked.")),
             shiny::tags$li(shiny::HTML("<b>Countries, provinces, districts</b>: unique values across the LQAS and IM repositories (names matched ignoring accents and punctuation). Settlements and facilities are counted per source, so a facility monitored by both IM and LQAS is counted in each.")),
             shiny::tags$li(shiny::HTML("<b>Doses administered</b>: total vaccinated in the administrative data, all rounds. <b>Children vaccinated</b>: same method as the Admin Data Overview (largest monthly total per country, summed), which avoids counting a child again in every round.")),
+            shiny::tags$li(shiny::HTML("<b>Vaccine type</b>: the selector above the delivery cards filters the administrative records by vaccine (nOPV2, bOPV, nOPV2 + bOPV, IPV, mOPV); it also applies to the delivery trend charts. The Independent monitoring cards do not depend on it, as the LQAS and IM repositories hold no vaccine field.")),
             shiny::tags$li(shiny::HTML("<b>95% coverage</b>: share of district-rounds with administrative coverage of at least 95%.")),
             shiny::tags$li(shiny::HTML("<b>Campaign</b>: unique country + response. A campaign is <i>both</i> when it used nOPV and bOPV (in the same or different rounds).")))))
     })
@@ -705,16 +770,9 @@ snap_server <- function(id, blocks = NULL, files = SNAP_FILES) {
       rg_txt <- if (is.null(rg)) "All" else paste(ifelse(is.na(rg[1]), "...", format(rg[1], "%Y-%m-%d")), "to", ifelse(is.na(rg[2]), "...", format(rg[2], "%Y-%m-%d")))
       sel <- paste0("Year: ", if (length(input$year)) paste(input$year, collapse = ",") else "All",
                     " | Date range: ", rg_txt,
-                    " | Block: ", input$block, " | Countries: ", if (length(input$country)) paste(input$country, collapse = ", ") else "All")
+                    " | Vaccine type: ", vacc_label(), " | Block: ", input$block, " | Countries: ", if (length(input$country)) paste(input$country, collapse = ", ") else "All")
       rows <- list(
         f("Selection", "Filters", NA, sel),
-        f("Independent monitoring", "ONA submissions (IM + LQAS)", r$sub),
-        f("Independent monitoring", "ONA submissions - IM", r$sub_i), f("Independent monitoring", "ONA submissions - LQAS", r$sub_l),
-        f("Independent monitoring", "Countries", r$countries), f("Independent monitoring", "Provinces", r$provinces),
-        f("Independent monitoring", "Districts", r$districts),
-        f("Independent monitoring", "Settlements visited", r$sett, "IM: unnamed submissions counted once; LQAS: clusters"),
-        f("Independent monitoring", "Health facilities", r$fac), f("Independent monitoring", "Households visited (IM)", r$hh),
-        f("Independent monitoring", "Children sampled", r$sampled), f("Independent monitoring", "Children vaccinated", r$vacc),
         f("Campaign delivery", "Doses administered", a$doses), f("Campaign delivery", "Children vaccinated", a$children, "Admin Data Overview method"),
         f("Campaign delivery", "Campaigns implemented", a$campaigns), f("Campaign delivery", "Rounds implemented", a$rounds),
         f("Campaign delivery", "Districts reached", a$districts),
@@ -723,7 +781,15 @@ snap_server <- function(id, blocks = NULL, files = SNAP_FILES) {
         f("Campaign delivery", "Share of district-rounds >= 95%", round(100 * a$cv_p, 1), "percent"),
         f("Campaign delivery", "Campaigns - nOPV only", unname(a$mix["nopv"])),
         f("Campaign delivery", "Campaigns - bOPV only", unname(a$mix["bopv"])),
-        f("Campaign delivery", "Campaigns - nOPV + bOPV", unname(a$mix["both"])))
+        f("Campaign delivery", "Campaigns - nOPV + bOPV", unname(a$mix["both"])),
+        f("Independent monitoring", "ONA submissions (IM + LQAS)", r$sub),
+        f("Independent monitoring", "ONA submissions - IM", r$sub_i), f("Independent monitoring", "ONA submissions - LQAS", r$sub_l),
+        f("Independent monitoring", "Countries", r$countries), f("Independent monitoring", "Provinces", r$provinces),
+        f("Independent monitoring", "Districts", r$districts),
+        f("Independent monitoring", "Settlements visited", r$sett, "IM: unnamed submissions counted once; LQAS: clusters"),
+        f("Independent monitoring", "Health facilities", r$fac), f("Independent monitoring", "Households visited (IM)", r$hh),
+        f("Independent monitoring", "Children sampled", r$sampled), f("Independent monitoring", "Children vaccinated", r$vacc))
+
       do.call(rbind, rows)
     })
     output$dl <- shiny::downloadHandler(
