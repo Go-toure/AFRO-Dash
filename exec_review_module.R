@@ -300,13 +300,13 @@ er_text_col <- function(fill) {                                   # white text o
   fill <- as.character(fill); fill[is.na(fill) | !nzchar(fill)] <- "#EEF2EE"
   rgb <- grDevices::col2rgb(fill); ifelse((0.299 * rgb[1, ] + 0.587 * rgb[2, ] + 0.114 * rgb[3, ]) < 140, "#FFFFFF", "#1F2937")
 }
-er_add_labels <- function(p, s, top, sub = NULL, fill = NULL, size = 9) {
+er_add_labels <- function(p, s, top, sub = NULL, fill = NULL, size = 9, pos = "middle center") {
   if (!nrow(s)) return(p)
   xy <- er_label_xy(s)
   lab <- paste0("<b>", top, "</b>")
   if (!is.null(sub)) lab <- ifelse(is.na(sub) | !nzchar(sub), lab, paste0(lab, "<br>", sub))
   col <- if (is.null(fill)) rep("#1F2937", nrow(s)) else er_text_col(fill)
-  plotly::add_trace(p, x = xy$x, y = xy$y, type = "scatter", mode = "text", text = lab, textfont = list(size = size, color = col), hoverinfo = "skip", showlegend = FALSE, inherit = FALSE)
+  plotly::add_trace(p, x = xy$x, y = xy$y, type = "scatter", mode = "text", text = lab, textposition = pos, textfont = list(size = size, color = col), hoverinfo = "skip", showlegend = FALSE, inherit = FALSE)
 }
 
 # --------------------------------------------------------------------------------------------------------------------------------------------- UI
@@ -384,7 +384,7 @@ er_body_ui <- function(ns) {
             P("On hold or not conducted", "Rounds of the scope that are not counted as pending.", DT::DTOutput(ns("pend_nc")), D("pendnc", NULL, "rounds_left_out"))))),
       shiny::tabPanel(ER_TABS[["virus"]], value = "virus", shiny::br(),
         shiny::uiOutput(ns("virus_note")),
-        shiny::div(class = "er-single-pill", shiny::tags$style(shiny::HTML(".er-single-pill > .tabbable > .nav { display: none; }")),
+        shiny::div(
         shiny::tabsetPanel(id = ns("virus_sub"), type = "pills",
           shiny::tabPanel("Outbreak map", shiny::br(),
             shiny::div(class = "er-filters", style = "padding-bottom:0;",
@@ -392,7 +392,16 @@ er_body_ui <- function(ns) {
             shiny::div(class = "er-split",
               P("Countries in active outbreak", "Click a country to see its provinces. Hover for the detections by virus type and the coverage.", plotly::plotlyOutput(ns("ob_map"), height = "470px"), shiny::uiOutput(ns("ob_legend")), D("obmap", "ob_map", "outbreak_countries_map")),
               P("Provinces with detections", NULL, shiny::uiOutput(ns("ob_head")), plotly::plotlyOutput(ns("ob_prov"), height = "430px"), D("obprov", "ob_prov", "outbreak_provinces_map"))),
-            if (ER_SHOW_OB_TABLE) P("Detections by province", "The selected country, same window as the maps.", DT::DTOutput(ns("ob_tbl")), D("obtbl", NULL, "outbreak_provinces")))))),
+            if (ER_SHOW_OB_TABLE) P("Detections by province", "The selected country, same window as the maps.", DT::DTOutput(ns("ob_tbl")), D("obtbl", NULL, "outbreak_provinces"))),
+          shiny::tabPanel("Map over time", shiny::br(),
+            shiny::div(class = "er-filters", style = "padding-bottom:0;",
+              shiny::selectizeInput(ns("om_virus"), "Virus type", choices = NULL, multiple = TRUE, options = list(placeholder = "All types")),
+              shiny::selectInput(ns("om_show"), "Detections shown", c("All up to the date" = "cum", "Last 90 days before the date" = "90", "Last 30 days before the date" = "30")),
+              shiny::selectInput(ns("om_zoom"), "Zoom to", choices = "All outbreak countries")),
+            P("Detections in the outbreak countries over time", "One bubble per province: size = detections shown, colour = whether a round started in the province after the detection. Move the date or press play; hover a bubble for the rounds that followed; scroll to zoom, drag to move.",
+              shiny::div(class = "er-om-slider", shiny::tags$style(shiny::HTML(".er-om-slider .irs-min, .er-om-slider .irs-max, .er-om-slider .irs-single, .er-om-slider .irs-from, .er-om-slider .irs-to { display: none !important; }")),
+                shiny::sliderInput(ns("om_wk"), "Date (move the slider or press play, the date is written below)", min = 1, max = 53, value = 53, step = 1, ticks = FALSE, width = "100%", animate = shiny::animationOptions(interval = 1500, loop = FALSE))),
+              shiny::uiOutput(ns("om_sum")), plotly::plotlyOutput(ns("om_map"), height = "700px"), D("om", "om_map", "detections_over_time_map")))))),
       shiny::tabPanel(ER_TABS[["vcovered"]], value = "vcovered", shiny::br(),
         shiny::uiOutput(ns("vc_note")),
         shiny::tabsetPanel(id = ns("vc_sub"), type = "pills",
@@ -997,6 +1006,113 @@ er_server <- function(id) {
     })
     output$ob_tbl <- DT::renderDT(er_dt(ob_prov_df(), height = "300px"))
 
+    # ---- map over time: every outbreak country, one bubble per province, a date slider with play ----
+    om_window <- shiny::reactive({ vv <- res()$virus; list(lo = as.Date(attr(vv, "from_onset")), hi = as.Date(attr(vv, "last_onset"))) })
+    om_nweeks <- shiny::reactive({ w <- om_window(); if (length(w$lo) != 1 || is.na(w$lo)) 1L else max(1L, as.integer(ceiling(as.numeric(w$hi - w$lo) / 7))) })
+    om_date <- shiny::reactive({ w <- om_window(); n <- om_nweeks(); k <- min(n, max(1L, as.integer(input$om_wk %||% n))); w$hi - 7 * (n - k) })
+    shiny::observe({
+      w <- om_window(); if (length(w$lo) != 1 || length(w$hi) != 1 || is.na(w$lo) || is.na(w$hi)) return()
+      shiny::updateSliderInput(session, "om_wk", min = 1, max = om_nweeks(), value = om_nweeks())
+    })
+    om_alias <- function(cn, pk) {            # names that differ between the virus file and the province map
+      pk <- sub("COUNTY$", "", pk)
+      pk[cn == "Ethiopia" & pk == "GAMBELLA"] <- "GAMBELA"; pk[cn == "Ethiopia" & pk == "OROMIYA"] <- "OROMIA"
+      pk[cn == "Uganda" & pk == "KAMPALA"] <- "GREATERKAMPALA"; pk[cn == "Malawi" & pk == "SOUTHERN"] <- "SOUTH"
+      pk
+    }
+    om_all <- shiny::reactive({
+      cs <- F()$virus$Country; w <- om_window(); if (is.null(cs) || !length(cs) || is.na(w$lo)) return(NULL)
+      out <- list(); arr <- list()
+      for (cn in cs) {
+        tl <- tl_data(cn); if (is.null(tl)) next
+        d <- tl$v; d <- d[d$onset > w$lo & d$onset <= w$hi & grepl("^(CVDPV|WPV)", toupper(d$virus)), , drop = FALSE]
+        if (!nrow(d)) next
+        out[[cn]] <- data.frame(country = cn, pk = om_alias(cn, d$pk), prov = d$prov, onset = d$onset, virus = d$virus, ra = as.character(d$rounds_after), stringsAsFactors = FALSE)
+        if (!is.null(tl$a) && nrow(tl$a)) arr[[cn]] <- data.frame(country = cn, pk = om_alias(cn, eng()$vkey(tl$a$prov)), SIA_date = tl$a$SIA_date, cls = as.character(tl$a$cls), stringsAsFactors = FALSE)
+      }
+      if (!length(out)) return(NULL)
+      list(v = do.call(rbind, out), a = if (length(arr)) do.call(rbind, arr) else NULL)
+    })
+    om_xy <- shiny::reactive({
+      cs <- F()$virus$Country; sh <- er_shape("provinces"); if (is.null(sh) || is.null(cs)) return(NULL)
+      sh$cn <- eng()$nice_country(toupper(as.character(sh$ADM0_NAME))); s <- sh[sh$cn %in% cs, ]; if (!nrow(s)) return(NULL)
+      xy <- er_label_xy(s); s$lx <- xy$x; s$ly <- xy$y; s$pk <- eng()$vkey(s$ADM1_NAME); s     # not called x / y: plotly reads those names as map coordinates
+    })
+    shiny::observe({
+      a <- om_all(); cs <- F()$virus$Country
+      shiny::updateSelectizeInput(session, "om_virus", choices = if (is.null(a)) character(0) else sort(unique(a$v$virus)), selected = shiny::isolate(input$om_virus), server = FALSE)
+      shiny::updateSelectInput(session, "om_zoom", choices = c("All outbreak countries", sort(cs)), selected = if (isTRUE(shiny::isolate(input$om_zoom) %in% cs)) shiny::isolate(input$om_zoom) else "All outbreak countries")
+    })
+    # the provinces with detections at the chosen date
+    om_sel <- shiny::reactive({
+      a <- om_all(); w <- om_window(); s <- om_xy(); if (is.null(a) || is.null(s)) return(NULL)
+      dt <- om_date(); v <- a$v
+      if (length(input$om_virus)) v <- v[v$virus %in% input$om_virus, , drop = FALSE]
+      from <- switch(input$om_show %||% "cum", cum = w$lo, "90" = dt - 90, "30" = dt - 30, w$lo); from <- max(from, w$lo)
+      zc <- input$om_zoom %||% "All outbreak countries"; if (!identical(zc, "All outbreak countries")) v <- v[v$country == zc, , drop = FALSE]   # zooming to a country shows only that country
+      v <- v[v$onset > from & v$onset <= dt, , drop = FALSE]
+      if (!nrow(v)) return(list(g = NULL, date = dt, lost = 0L))
+      g <- dplyr::summarise(dplyr::group_by(v, country, pk, prov), n = dplyr::n(), cov = sum(ra %in% c("2+", "1")), notcov = sum(ra == "0"), unk = sum(ra == ""),
+                            first = min(onset), last = max(onset), viruses = paste(sort(unique(virus)), collapse = ", "), .groups = "drop")
+      g <- as.data.frame(g, stringsAsFactors = FALSE)
+      rr <- lapply(seq_len(nrow(g)), function(i) {
+        z <- a$a; if (is.null(z)) return(c(n = 0, last = NA, cls = NA))
+        z <- z[z$country == g$country[i] & z$pk == g$pk[i] & z$SIA_date > g$first[i] & z$SIA_date <= dt, , drop = FALSE]
+        if (!nrow(z)) c(n = 0, last = NA, cls = NA) else { j <- which.max(z$SIA_date); c(n = nrow(z), last = format(z$SIA_date[j], "%d %b %Y"), cls = z$cls[j]) }
+      })
+      g$rounds <- vapply(rr, function(x) as.numeric(x[["n"]]), 0); g$last_round <- vapply(rr, function(x) as.character(x[["last"]]), ""); g$last_vacc <- vapply(rr, function(x) as.character(x[["cls"]]), "")
+      ix <- match(paste(g$country, g$pk), paste(s$cn, s$pk)); g$x <- s$lx[ix]; g$y <- s$ly[ix]
+      g$status <- ifelse(g$notcov > 0, "Not yet covered", ifelse(g$cov > 0, "Covered by a round", "District not found"))
+      list(g = g, date = dt, lost = sum(g$n[is.na(ix)]))
+    })
+    om_table <- shiny::reactive({
+      z <- om_sel(); g <- z$g; if (is.null(g)) return(NULL)
+      data.frame(Country = g$country, Province = g$prov, Detections = g$n, `Covered by a round` = g$cov, `Not yet covered` = g$notcov, `District not found` = g$unk, `First onset` = g$first, `Latest onset` = g$last,
+                 `Virus types` = g$viruses, `Rounds after the first detection` = g$rounds, `Last round` = ifelse(is.na(g$last_round) | g$last_round == "", "", paste(g$last_round, g$last_vacc)), check.names = FALSE, stringsAsFactors = FALSE)
+    })
+    output$om_sum <- shiny::renderUI({
+      z <- om_sel(); if (is.null(z)) return(shiny::tags$p(class = "er-hint", "No detection with a province for these filters."))
+      g <- z$g; if (is.null(g)) return(shiny::tags$p(class = "er-hint", sprintf("No detection shown up to %s.", format(z$date, "%d %b %Y"))))
+      shiny::tags$p(class = "er-hint", shiny::tags$b(sprintf("Up to %s: ", format(z$date, "%d %b %Y"))),
+                    sprintf("%s detections in %d provinces of %d countries | not yet covered: %d provinces | covered: %d | district not found: %d%s", format(sum(g$n), big.mark = ","), nrow(g), length(unique(g$country)),
+                            sum(g$status == "Not yet covered"), sum(g$status == "Covered by a round"), sum(g$status == "District not found"),
+                            if (z$lost > 0) sprintf(" | %d detections in provinces that could not be placed on the map", z$lost) else ""))
+    })
+    output$om_map <- plotly::renderPlotly({
+      s <- om_xy(); z <- om_sel(); shiny::validate(shiny::need(!is.null(s) && !is.null(z), "No detection with a province for these filters."))
+      sh <- er_shape("countries"); e <- eng(); cs <- F()$virus$Country
+      sh$name <- e$nice_country(toupper(as.character(sh$ADM0_NAME))); ws <- toupper(as.character(sh$ADM0_NAME)) == "WESTERN SAHARA"
+      p <- plotly::plot_ly()
+      p <- plotly::add_sf(p, data = sh[!(sh$name %in% cs) & !ws, ], color = I("#E6E9E3"), stroke = I("#FFFFFF"), span = I(0.6), hoverinfo = "none", showlegend = FALSE)
+      if (any(ws)) p <- plotly::add_sf(p, data = sh[ws, ], color = I("#4D4D4D"), stroke = I("#595959"), span = I(0.6), hoverinfo = "none", showlegend = FALSE)
+      p <- plotly::add_sf(p, data = s, color = I("#D9E5DF"), stroke = I("#FFFFFF"), span = I(0.7), hoverinfo = "none", showlegend = FALSE)
+      zoom <- input$om_zoom %||% "All outbreak countries"
+      g <- z$g
+      if (!is.null(g) && nrow(g)) {
+        g <- g[!is.na(g$x), , drop = FALSE]
+        if (nrow(g)) {
+          g$tip <- sprintf("<b>%s</b>, %s<br>%d detections shown (%s)<br>Covered by a round: %d | not yet: %d | district not found: %d<br>First onset %s | latest %s<br>%s", g$prov, g$country, g$n, g$viruses, g$cov, g$notcov, g$unk,
+                           format(g$first, "%d %b %Y"), format(g$last, "%d %b %Y"),
+                           ifelse(g$rounds > 0, sprintf("%d round(s) started after the first detection; last: %s, %s", as.integer(g$rounds), g$last_round, g$last_vacc), "No round started after the first detection"))
+          cols <- c("Not yet covered" = ER_COL$red, "Covered by a round" = ER_COL$green, "District not found" = "#9AA5A1")
+          for (st in names(cols)) { k <- g[g$status == st, , drop = FALSE]; if (!nrow(k)) next
+            p <- plotly::add_trace(p, data = k, x = ~x, y = ~y, type = "scatter", mode = "markers", name = st, text = ~tip, hoverinfo = "text",
+                                   marker = list(size = pmin(46, 8 + 6 * sqrt(k$n)), color = cols[[st]], opacity = 0.82, line = list(color = "#FFFFFF", width = 1), sizemode = "diameter")) }
+        }
+      }
+      if (identical(zoom, "All outbreak countries")) {
+        cc <- sh[sh$name %in% cs & !ws, ]; p <- er_add_labels(p, cc, cc$name, NULL, fill = NULL, size = 8, pos = "top center")
+        xr <- NULL; yr <- NULL
+      } else {
+        ss <- s[s$cn == zoom, ]; bb <- sf::st_bbox(ss); px <- 0.06 * (bb[["xmax"]] - bb[["xmin"]]); py <- 0.06 * (bb[["ymax"]] - bb[["ymin"]])
+        xr <- c(bb[["xmin"]] - px, bb[["xmax"]] + px); yr <- c(bb[["ymin"]] - py, bb[["ymax"]] + py)
+        p <- er_add_labels(p, ss, tools::toTitleCase(tolower(as.character(ss$ADM1_NAME))), NULL, fill = NULL, size = 8, pos = "bottom center")
+      }
+      p <- plotly::layout(p, xaxis = list(visible = FALSE, range = xr), yaxis = list(visible = FALSE, scaleanchor = "x", scaleratio = 1, range = yr), margin = list(l = 0, r = 0, t = 0, b = 0), dragmode = "pan",
+                          legend = list(orientation = "h", x = 0, y = 0.02), paper_bgcolor = "rgba(0,0,0,0)", plot_bgcolor = "rgba(0,0,0,0)")
+      plotly::config(p, displayModeBar = FALSE, scrollZoom = TRUE)
+    })
+
     # ---- provinces of a round as a table (for the downloads of the maps) ----
     prov_status <- function(r) {
       sh <- er_shape("provinces"); e <- eng(); g <- geo_df(); if (is.null(sh) || is.null(g) || is.null(r)) return(NULL)
@@ -1030,6 +1146,7 @@ er_server <- function(id) {
     reg("pendbar", pend_df, "pending_districts_by_round", "Districts still pending, by round")
     reg("virusbar", virus_df, "virus_coverage_by_country", "Virus detections and the rounds that followed"); reg("obmap", virus_df, "outbreak_countries_map", "Countries in active outbreak")
     reg("obprov", ob_prov_df, "outbreak_provinces_map", "Provinces with detections"); reg("tl", function() tl_tables(input$tl_country, input$tl_from %||% 2023, input$tl_virus), "provincial_timeline", "Provincial timeline")
+    reg("om", om_table, "detections_over_time_map", "Detections over time by province")
     reg("vt", function() tl_tables(input$vt_country, 2023, NULL), "provincial_timeline_report", "Provincial timeline")
     output$img_vt <- shiny::downloadHandler(filename = nmf("provincial_timeline_report", "png"), content = function(f) { cn <- input$vt_country; tl <- tl_data(cn); d <- eng()$virus_timeline_dim(tl); er_png(eng()$ch_virus_timeline(tl, cn), f, d[1], d[2]) })
     reg("profmap", function() prov_status(cur_round()), "country_provinces_map", "Provinces that took part"); reg("proftl", function() tl_tables(prof(), 2023, NULL), "country_provincial_timeline", "Provincial timeline")
