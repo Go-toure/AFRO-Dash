@@ -104,6 +104,8 @@ snap_vfam <- function(v) {
 # administrative record, so the types add up: nOPV2, bOPV, nOPV2 + bOPV ("both"),
 # IPV (any label that contains IPV, e.g. nOPV2_bOPV_IPV) and mOPV (mOPV2). Records
 # that are none of these (MR) only appear under "All vaccines".
+# Table "Delivery by vaccine type" under the cards: switched off for now (set TRUE to show it again).
+SNAP_SHOW_VTABLE <- FALSE
 SNAP_VACC <- c(nopv = "nOPV2", bopv = "bOPV", both = "nOPV2 + bOPV (both)", ipv = "IPV", mopv = "mOPV")
 snap_vtype <- function(v) {
   k <- toupper(gsub("[^A-Za-z0-9]", "", as.character(v)))
@@ -692,7 +694,7 @@ snap_server <- function(id, blocks = NULL, files = SNAP_FILES) {
       other_txt <- if (mix[["other"]] > 0) paste0(mix[["other"]], " other campaign(s) (e.g. mOPV2) not shown.") else NULL
       vl <- vacc_label(); only <- sel_vacc() != "all"
       # table: one line per vaccine type
-      bv <- adm_by_vacc()
+      bv <- if (SNAP_SHOW_VTABLE) adm_by_vacc() else NULL
       cell <- function(x, f = snap_full) if (is.null(x) || length(x) == 0 || is.na(x)) "\u2014" else f(x)
       trow <- function(nm) { x <- bv[[nm]]
         shiny::tags$tr(class = if (nm == "All vaccines") "tot" else if (only && identical(nm, vl)) "sel",
@@ -717,7 +719,7 @@ snap_server <- function(id, blocks = NULL, files = SNAP_FILES) {
                     shiny::HTML(sprintf("<b>%s</b> of %s with admin coverage", snap_full(r$cv_95), snap_full(r$cv_n))),
                     "bullseye", "#E69F00", meter = r$cv_p)),
         shiny::div(class = "snap-split snap-split-1",
-          vtab,
+          if (SNAP_SHOW_VTABLE) vtab,
           if (!only) shiny::div(class = "snap-panel", shiny::tags$h4("Campaigns by vaccine (nOPV only / bOPV only / both)"), stack, legend,
                      if (!is.null(other_txt)) shiny::div(class = "snap-note", other_txt))
         )
