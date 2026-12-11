@@ -120,8 +120,12 @@ ER_VACC_COL <- c(bOPV = "#f5b324", nOPV2 = "#1f77b4", "nOPV2 + bOPV" = "#4cae2b"
 ER_SHOW_OVERVIEW <- FALSE
 # Same for the extra views of "Standards by round" (Chart, Table, Country scores, LQAS passed): only "Summary by country" is shown for now.
 ER_SHOW_STD_EXTRA <- FALSE
+# The Country profile tab is switched off too: "Virus covered" takes its place.
+ER_SHOW_PROFILE <- FALSE
+# The table at the bottom of Campaign geography is switched off (the bar chart and the map stay).
+ER_SHOW_GEO_TABLE <- FALSE
 er_tab_if <- function(show, ...) if (isTRUE(show)) shiny::tabPanel(...) else NULL
-ER_TABS <- c(overview = "Overview", standards = "Standards by round", geography = "Campaign geography", pending = "Pending admin data", virus = "Virus detections", profile = "Country profile")
+ER_TABS <- c(overview = "Overview", standards = "Standards by round", geography = "Campaign geography", pending = "Pending admin data", virus = "Virus detections", vcovered = "Virus covered", profile = "Country profile")
 
 ER_CSS <- "
 .er-wrap { padding: 4px 6px 30px 6px; color: #111827; }
@@ -282,6 +286,25 @@ er_summary_gg <- function(s, countries, show_month, groups, title, note = NULL) 
 er_empty_plot <- function(msg) plotly::layout(plotly::plot_ly(type = "scatter", mode = "markers"), xaxis = list(visible = FALSE), yaxis = list(visible = FALSE),
                                               annotations = list(list(text = msg, showarrow = FALSE, font = list(size = 14, color = ER_COL$muted))))
 
+# ---- labels on the maps (name + value, written on a point inside each area) ----
+er_label_xy <- function(s) {
+  g <- sf::st_geometry(s)
+  pt <- tryCatch(suppressWarnings(suppressMessages(sf::st_point_on_surface(g))), error = function(e) suppressWarnings(suppressMessages(sf::st_centroid(g))))
+  m <- sf::st_coordinates(pt); data.frame(x = m[, 1], y = m[, 2])
+}
+er_text_col <- function(fill) {                                   # white text on dark fills, dark text on light ones
+  fill <- as.character(fill); fill[is.na(fill) | !nzchar(fill)] <- "#EEF2EE"
+  rgb <- grDevices::col2rgb(fill); ifelse((0.299 * rgb[1, ] + 0.587 * rgb[2, ] + 0.114 * rgb[3, ]) < 140, "#FFFFFF", "#1F2937")
+}
+er_add_labels <- function(p, s, top, sub = NULL, fill = NULL, size = 9) {
+  if (!nrow(s)) return(p)
+  xy <- er_label_xy(s)
+  lab <- paste0("<b>", top, "</b>")
+  if (!is.null(sub)) lab <- ifelse(is.na(sub) | !nzchar(sub), lab, paste0(lab, "<br>", sub))
+  col <- if (is.null(fill)) rep("#1F2937", nrow(s)) else er_text_col(fill)
+  plotly::add_trace(p, x = xy$x, y = xy$y, type = "scatter", mode = "text", text = lab, textfont = list(size = size, color = col), hoverinfo = "skip", showlegend = FALSE, inherit = FALSE)
+}
+
 # --------------------------------------------------------------------------------------------------------------------------------------------- UI
 er_ui <- function(id) {
   ns <- shiny::NS(id)
@@ -341,7 +364,7 @@ er_body_ui <- function(ns) {
         shiny::div(class = "er-split",
           P("Share of provinces that took part, by round", "Blue = NID (every province), orange = sNID (some provinces). Click a bar to see which provinces took part.", shiny::uiOutput(ns("geo_ui")), D("geobar", "geo_bar", "geography_by_round")),
           P("Provinces of the selected round", NULL, shiny::uiOutput(ns("geo_round_head")), plotly::plotlyOutput(ns("geo_map"), height = "430px"), D("geomap", "geo_map", "provinces_of_the_round"))),
-        P("Campaign geography", "Click a row to see the provinces on the map.", DT::DTOutput(ns("geo_tbl")), D("geo", NULL, "campaign_geography"))),
+        if (ER_SHOW_GEO_TABLE) P("Campaign geography", "Click a row to see the provinces on the map.", DT::DTOutput(ns("geo_tbl")), D("geo", NULL, "campaign_geography"))),
       shiny::tabPanel(ER_TABS[["pending"]], value = "pending", shiny::br(),
         shiny::uiOutput(ns("pend_note")),
         shiny::tabsetPanel(id = ns("pend_sub"), type = "pills",
@@ -357,6 +380,7 @@ er_body_ui <- function(ns) {
             P("On hold or not conducted", "Rounds of the scope that are not counted as pending.", DT::DTOutput(ns("pend_nc")), D("pendnc", NULL, "rounds_left_out"))))),
       shiny::tabPanel(ER_TABS[["virus"]], value = "virus", shiny::br(),
         shiny::uiOutput(ns("virus_note")),
+        shiny::div(class = "er-single-pill", shiny::tags$style(shiny::HTML(".er-single-pill > .tabbable > .nav { display: none; }")),
         shiny::tabsetPanel(id = ns("virus_sub"), type = "pills",
           shiny::tabPanel("Outbreak map", shiny::br(),
             shiny::div(class = "er-filters", style = "padding-bottom:0;",
@@ -364,7 +388,10 @@ er_body_ui <- function(ns) {
             shiny::div(class = "er-split",
               P("Countries in active outbreak", "Click a country to see its provinces. Hover for the detections by virus type and the coverage.", plotly::plotlyOutput(ns("ob_map"), height = "470px"), shiny::uiOutput(ns("ob_legend")), D("obmap", "ob_map", "outbreak_countries_map")),
               P("Provinces with detections", NULL, shiny::uiOutput(ns("ob_head")), plotly::plotlyOutput(ns("ob_prov"), height = "430px"), D("obprov", "ob_prov", "outbreak_provinces_map"))),
-            P("Detections by province", "The selected country, same window as the maps.", DT::DTOutput(ns("ob_tbl")), D("obtbl", NULL, "outbreak_provinces"))),
+            P("Detections by province", "The selected country, same window as the maps.", DT::DTOutput(ns("ob_tbl")), D("obtbl", NULL, "outbreak_provinces")))))),
+      shiny::tabPanel(ER_TABS[["vcovered"]], value = "vcovered", shiny::br(),
+        shiny::uiOutput(ns("vc_note")),
+        shiny::tabsetPanel(id = ns("vc_sub"), type = "pills",
           shiny::tabPanel("Coverage by country", shiny::br(),
             P("Virus detections and the rounds that followed", "Click a bar to see the provincial timeline of the country.", shiny::uiOutput(ns("virus_ui")), D("virusbar", "virus_bar", "virus_coverage_by_country")),
             P("Table", NULL, DT::DTOutput(ns("virus_tbl")), D("virus", NULL, "virus_by_country"))),
@@ -375,7 +402,7 @@ er_body_ui <- function(ns) {
               shiny::checkboxGroupInput(ns("tl_show"), "Show", c("Detections" = "det", "Rounds" = "rnd"), selected = c("det", "rnd"), inline = TRUE),
               shiny::selectizeInput(ns("tl_virus"), "Virus type", choices = NULL, multiple = TRUE, options = list(placeholder = "All types"))),
             P("Provincial timeline", "Dots = detections by onset date; marks = round starts by province and vaccine. Hover for details, drag to zoom, double-click to reset.", shiny::uiOutput(ns("tl_ui")), D("tl", "tl_plot", "provincial_timeline"))))),
-      shiny::tabPanel(ER_TABS[["profile"]], value = "profile", shiny::br(),
+      er_tab_if(ER_SHOW_PROFILE, ER_TABS[["profile"]], value = "profile", shiny::br(),
         shiny::uiOutput(ns("profile_head")),
         shiny::selectInput(ns("profile_country"), "Country", choices = NULL),
         shiny::uiOutput(ns("profile_body")))))
@@ -450,7 +477,7 @@ er_server <- function(id) {
       shiny::div(class = "er-chips", shiny::span(class = "er-hint", style = "margin:0;", "Active:"), ch)
     })
     shiny::observeEvent(input$clear_focus, { focus(NULL) })
-    open_country <- function(cn) { if (is.null(cn) || !nzchar(cn)) return(); focus(cn); shiny::updateSelectInput(session, "profile_country", selected = cn); shiny::updateTabsetPanel(session, "tabs", selected = "profile") }
+    open_country <- function(cn) { if (is.null(cn) || !nzchar(cn)) return(); focus(cn); shiny::updateSelectInput(session, "profile_country", selected = cn); if (ER_SHOW_PROFILE) shiny::updateTabsetPanel(session, "tabs", selected = "profile") }
     shiny::observeEvent(input$go, { shiny::updateTabsetPanel(session, "tabs", selected = input$go) })
     shiny::observeEvent(input$profile_country, { if (identical(input$tabs, "profile") && nzchar(input$profile_country %||% "")) focus(input$profile_country) }, ignoreInit = TRUE)
 
@@ -658,6 +685,7 @@ er_server <- function(id) {
       s$hover <- sprintf("<b>%s</b><br>%s", s$ADM1_NAME, ifelse(s$took, "took part", "did not take part"))
       p <- plotly::plot_ly()
       for (i in seq_len(nrow(s))) p <- plotly::add_sf(p, data = s[i, ], color = I(if (s$took[i]) ER_COL$blue else "#E6E9E3"), stroke = I("#FFFFFF"), span = I(0.8), text = s$hover[i], hoverinfo = "text", hoveron = "fills", showlegend = FALSE)
+      p <- er_add_labels(p, s, tools::toTitleCase(tolower(as.character(s$ADM1_NAME))), ifelse(s$took, "took part", "not covered"), fill = ifelse(s$took, ER_COL$blue, "#E6E9E3"), size = 8)
       p <- plotly::layout(p, xaxis = list(visible = FALSE), yaxis = list(visible = FALSE, scaleanchor = "x", scaleratio = 1), margin = list(l = 0, r = 0, t = 0, b = 0), height = height, paper_bgcolor = "rgba(0,0,0,0)", plot_bgcolor = "rgba(0,0,0,0)")
       plotly::config(p, displayModeBar = FALSE)
     }
@@ -701,6 +729,10 @@ er_server <- function(id) {
       v <- res()$virus; if (is.null(v) || !NROW(v)) return(shiny::div(class = "alert alert-warning", "No virus detection file in the dashboard inputs: the virus view is left out."))
       shiny::tags$p(class = "er-hint", sprintf("%d outbreak countries (a circulating vaccine-derived or wild virus detected from %s to %s). Covered = a round of the right vaccine started in the detection's district after its onset; it does not tell whether the child was reached. Shown beside the scores, not scored. The virus views follow the country filter and the Recompute period; campaign type and vaccine do not apply to them.", nrow(v), format(attr(v, "from_onset") + 1, "%d %b %Y"), format(attr(v, "last_onset"), "%d %b %Y")))
     })
+    output$vc_note <- shiny::renderUI({
+      v <- res()$virus; if (is.null(v) || !NROW(v)) return(shiny::div(class = "alert alert-warning", "No virus detection file in the dashboard inputs: the virus view is left out."))
+      shiny::tags$p(class = "er-hint", sprintf("%d outbreak countries (a circulating vaccine-derived or wild virus detected from %s to %s). Covered = a round of the right vaccine started in the detection's district after its onset; it does not tell whether the child was reached. Shown beside the scores, not scored. The virus views follow the country filter and the Recompute period; campaign type and vaccine do not apply to them.", nrow(v), format(attr(v, "from_onset") + 1, "%d %b %Y"), format(attr(v, "last_onset"), "%d %b %Y")))
+    })
     output$virus_ui <- shiny::renderUI({ n <- NROW(F()$virus); plotly::plotlyOutput(ns("virus_bar"), height = sprintf("%dpx", max(300, 110 + 32 * n))) })
     output$virus_bar <- plotly::renderPlotly({
       v <- F()$virus; shiny::validate(shiny::need(!is.null(v) && NROW(v) > 0, "No outbreak country for these filters."))
@@ -715,11 +747,11 @@ er_server <- function(id) {
     })
     shiny::observeEvent(ev_click("virus"), {
       ev <- ev_click("virus"); cn <- as.character(ev$y[1])
-      if (nzchar(cn)) { shiny::updateSelectInput(session, "tl_country", selected = cn); shiny::updateTabsetPanel(session, "virus_sub", selected = "Provincial timeline") }
+      if (nzchar(cn)) { shiny::updateSelectInput(session, "tl_country", selected = cn); shiny::updateTabsetPanel(session, "tabs", selected = "vcovered"); shiny::updateTabsetPanel(session, "vc_sub", selected = "Provincial timeline") }
     })
     virus_df <- shiny::reactive({ v <- F()$virus; if (is.null(v) || !NROW(v)) NULL else eng()$virus_sheet_table(v) })
     output$virus_tbl <- DT::renderDT(er_dt(virus_df(), height = "300px", select = "single"))
-    shiny::observeEvent(input$virus_tbl_rows_selected, { r <- virus_df()[input$virus_tbl_rows_selected, ]; shiny::updateSelectInput(session, "tl_country", selected = r$Country); shiny::updateTabsetPanel(session, "virus_sub", selected = "Provincial timeline") })
+    shiny::observeEvent(input$virus_tbl_rows_selected, { r <- virus_df()[input$virus_tbl_rows_selected, ]; shiny::updateSelectInput(session, "tl_country", selected = r$Country); shiny::updateTabsetPanel(session, "tabs", selected = "vcovered"); shiny::updateTabsetPanel(session, "vc_sub", selected = "Provincial timeline") })
     tl_data <- function(cn) { if (is.null(cn) || !nzchar(cn)) return(NULL); tryCatch(eng()$virus_timeline(res()$vir, res()$adm, cn), error = function(e) NULL) }
     timeline_plot <- function(cn, from_year = 2023, show = c("det", "rnd"), viruses = NULL, height = NULL) {
       tl <- tl_data(cn); if (is.null(tl)) return(er_empty_plot("No detection with a province for this country."))
@@ -910,6 +942,7 @@ er_server <- function(id) {
       if (any(ws)) p <- plotly::add_sf(p, data = sh[ws, ], color = I("#4D4D4D"), stroke = I("#595959"), span = I(0.6), hoverinfo = "none", showlegend = FALSE)
       for (i in seq_len(nrow(sc))) p <- plotly::add_sf(p, data = sc[i, ], color = I(sc$fill[i]), stroke = I(if (identical(sc$name[i], sel)) "#111827" else "#FFFFFF"), span = I(if (identical(sc$name[i], sel)) 2.4 else 0.8), text = sc$hover[i], hoverinfo = "text", hoveron = "fills", name = sc$name[i], showlegend = FALSE)
       L$ob_order <- c(rep(NA_character_, 1 + as.integer(any(ws))), sc$name)
+      p <- er_add_labels(p, sc, sc$name, ifelse(is.na(mm$val), "", if (m == "cov") sprintf("%.0f%%", mm$val) else sprintf("%d", as.integer(round(mm$val)))), fill = sc$fill, size = 9)
       p <- plotly::layout(p, xaxis = list(visible = FALSE), yaxis = list(visible = FALSE, scaleanchor = "x", scaleratio = 1), margin = list(l = 0, r = 0, t = 0, b = 0), dragmode = "pan", paper_bgcolor = "rgba(0,0,0,0)", plot_bgcolor = "rgba(0,0,0,0)")
       plotly::event_register(plotly::config(p, displayModeBar = FALSE, scrollZoom = TRUE), "plotly_click")
     })
@@ -940,6 +973,7 @@ er_server <- function(id) {
                         sprintf("<b>%s</b><br>%d detections (%s)<br>Covered by a round: %d | not yet: %d | district not found: %d<br>First onset %s | latest %s", s$ADM1_NAME, dd$Detections, dd$`Virus types`, dd$`Covered by a round`, dd$`Not yet covered`, dd$`District not found`, format(dd$`First onset`, "%d %b %Y"), format(dd$`Latest onset`, "%d %b %Y")))
       p <- plotly::plot_ly()
       for (i in seq_len(nrow(s))) p <- plotly::add_sf(p, data = s[i, ], color = I(s$fill[i]), stroke = I("#FFFFFF"), span = I(0.9), text = s$hover[i], hoverinfo = "text", hoveron = "fills", showlegend = FALSE)
+      p <- er_add_labels(p, s, tools::toTitleCase(tolower(as.character(s$ADM1_NAME))), ifelse(is.na(val), "", if (m == "cov") sprintf("%.0f%%", val) else sprintf("%d", as.integer(round(val)))), fill = s$fill, size = 9)
       p <- plotly::layout(p, xaxis = list(visible = FALSE), yaxis = list(visible = FALSE, scaleanchor = "x", scaleratio = 1), margin = list(l = 0, r = 0, t = 0, b = 0), paper_bgcolor = "rgba(0,0,0,0)", plot_bgcolor = "rgba(0,0,0,0)")
       plotly::config(p, displayModeBar = FALSE)
     })
