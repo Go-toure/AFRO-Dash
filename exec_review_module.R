@@ -118,6 +118,8 @@ ER_VIRUS_COL <- c(cVDPV2 = "#3dae8f", VDPV2 = "#9b30e8", aVDPV2 = "#c4c4c4", cVD
 ER_VACC_COL <- c(bOPV = "#f5b324", nOPV2 = "#1f77b4", "nOPV2 + bOPV" = "#4cae2b")
 # The Overview tab is switched off for now (set to TRUE to bring it back; its code is kept below).
 ER_SHOW_OVERVIEW <- FALSE
+# Same for the extra views of "Standards by round" (Chart, Table, Country scores, LQAS passed): only "Summary by country" is shown for now.
+ER_SHOW_STD_EXTRA <- FALSE
 er_tab_if <- function(show, ...) if (isTRUE(show)) shiny::tabPanel(...) else NULL
 ER_TABS <- c(overview = "Overview", standards = "Standards by round", geography = "Campaign geography", pending = "Pending admin data", virus = "Virus detections", profile = "Country profile")
 
@@ -318,20 +320,22 @@ er_body_ui <- function(ns) {
           P("Standards met", "Share of the evaluable campaign rounds that met each standard.", plotly::plotlyOutput(ns("std_bar"), height = "300px"), D("stdbar", "std_bar", "standards_met")),
           P("What the data says", "Regional key messages of the review (shown when no country filter is applied).", shiny::uiOutput(ns("messages"))))),
       shiny::tabPanel(ER_TABS[["standards"]], value = "standards", shiny::br(),
+        shiny::div(class = if (!ER_SHOW_STD_EXTRA) "er-single-pill",
+        if (!ER_SHOW_STD_EXTRA) shiny::tags$style(shiny::HTML(".er-single-pill > .tabbable > .nav { display: none; }")),
         shiny::tabsetPanel(id = ns("std_sub"), type = "pills",
           shiny::tabPanel("Summary by country", shiny::br(),
             P("Summary by country", "Every campaign round of the period in date order (Round 1 = earliest; at most the 5 most recent per country). Target population colour: blue = NID, orange = sNID. Green = standard met, red = missed, grey = no data.",
               shiny::checkboxInput(ns("sum_month"), "Show month / year above each round", TRUE), shiny::div(style = "overflow-x:auto;", shiny::uiOutput(ns("sum_ui"))), D("sum", NULL, "summary_by_country"))),
-          shiny::tabPanel("Chart", shiny::br(),
+          er_tab_if(ER_SHOW_STD_EXTRA, "Chart", shiny::br(),
             P("Where each campaign round stands on every standard", "Dashed line = target. Green = standard met, red = missed, grey = not evaluable. Click a dot to open the round.", shiny::uiOutput(ns("std_ui")), D("stdc", "std_plot", "standards_by_round_chart"))),
-          shiny::tabPanel("Table", shiny::br(),
+          er_tab_if(ER_SHOW_STD_EXTRA, "Table", shiny::br(),
             P("Standards by round", "Click a row to open the round.", DT::DTOutput(ns("std_tbl")), D("std", NULL, "standards_by_round"))),
-          shiny::tabPanel("Country scores", shiny::br(),
+          er_tab_if(ER_SHOW_STD_EXTRA, "Country scores", shiny::br(),
             P("Latest score by country", "Click a row to open the country profile.", DT::DTOutput(ns("country_tbl")), D("country", NULL, "country_scores"))),
-          shiny::tabPanel("LQAS passed", shiny::br(),
+          er_tab_if(ER_SHOW_STD_EXTRA, "LQAS passed", shiny::br(),
             P("Proportion of LQAS districts passed, all campaign rounds", "By quarter of the LQAS result, for the rounds that match the filters.", shiny::plotOutput(ns("lq_all"), height = "380px"), D("lqall", NULL, "lqas_passed_all")),
             P("Proportion of LQAS districts passed, selected countries", "Choose the countries to compare (n = districts tested).",
-              shiny::selectizeInput(ns("lq_zoom"), "Countries", choices = NULL, multiple = TRUE, width = "100%"), shiny::plotOutput(ns("lq_zoom_plot"), height = "420px"), D("lqzoom", NULL, "lqas_passed_selected_countries"))))),
+              shiny::selectizeInput(ns("lq_zoom"), "Countries", choices = NULL, multiple = TRUE, width = "100%"), shiny::plotOutput(ns("lq_zoom_plot"), height = "420px"), D("lqzoom", NULL, "lqas_passed_selected_countries")))))),
       shiny::tabPanel(ER_TABS[["geography"]], value = "geography", shiny::br(),
         shiny::uiOutput(ns("geo_note")),
         shiny::div(class = "er-split",
