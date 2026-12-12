@@ -1096,12 +1096,8 @@ district_lqas_performance <- function(data,
   
   # shape of one map (width / height of the country layer): the app sizes the picture from it so a wide country is not drawn in a tall, mostly blank canvas
   map_aspect <- tryCatch({
-    if (!is.null(view_bb)) {
-      as.numeric((view_bb[["xmax"]] - view_bb[["xmin"]]) / (view_bb[["ymax"]] - view_bb[["ymin"]]))
-    } else {
-      bb <- sf::st_bbox(if (isTRUE(show_africa_bg) && exists("Africa", inherits = FALSE) && !is.null(Africa)) Africa else country_layer)
-      as.numeric((bb["xmax"] - bb["xmin"]) / (bb["ymax"] - bb["ymin"]))
-    }
+    bb <- sf::st_bbox(if (isTRUE(show_africa_bg) && exists("Africa", inherits = FALSE) && !is.null(Africa)) Africa else country_layer)
+    as.numeric((bb["xmax"] - bb["xmin"]) / (bb["ymax"] - bb["ymin"]))
   }, error = function(e) NA_real_)
 
   list(
@@ -1135,10 +1131,9 @@ district_lqas_performance <- function(data,
 # `df` is the `filtered_data` of district_lqas_performance(), `selection` its `selection`.
 # ============================================================
 LQAS_PERF_BANDS <- c("high", "moderate", "poor", "very poor")
-# One colour per LQAS band, used by the district maps and by the stacked bars of this tab.
-# Teal / gold / orange / berry: four steps that stay apart for colour-blind readers (checked in OKLab under
-# deuteranopia, protanopia and tritanopia: every neighbouring pair differs clearly) and that print well.
-LQAS_PERF_COLS  <- c("high" = "#1B7F79", "moderate" = "#F2C94C", "poor" = "#E8743B", "very poor" = "#8B1E3F")
+# One colour per LQAS band, used by the district maps and by the stacked bars of this tab: the standard
+# performance colours (same as the District Summary Map and the earlier version of these maps).
+LQAS_PERF_COLS  <- c("high" = "green4", "moderate" = "yellow", "poor" = "red", "very poor" = "brown4")
 # Neutral colours of the district maps (land without data, province lines, outlines, text)
 LQAS_MAP_UI <- list(
   africa = "#E4E9ED", afro = "#F4F6F8", land = "#EDF0F3", province = "#D9E0E5",
@@ -1147,7 +1142,7 @@ LQAS_MAP_UI <- list(
 
 # Height (same unit as `width`) of the month-by-district map picture, from the shape of the maps and the panel grid.
 # Without it the picture used a fixed canvas and a wide country (Ethiopia) left large blank bands above and below.
-perf_maps_size <- function(res, width = 16, legend_share = 0.04, title_h = 1.9, panel_title_h = 0.95) {
+perf_maps_size <- function(res, width = 16, legend_share = 0.30, title_h = 1.1, panel_title_h = 0.45) {
   asp <- if (is.null(res)) NULL else res$map_aspect
   nc <- if (is.null(res)) NULL else res$map_ncol
   nr <- if (is.null(res)) NULL else res$map_nrow
