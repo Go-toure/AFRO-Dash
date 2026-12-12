@@ -717,7 +717,7 @@ district_lqas_performance <- function(data,
       (is.null(country_selection) || length(country_selection) == 0)) {
     raw_blocks <- get0(".blocks_raw", envir = globalenv(), inherits = FALSE)
     if (is.list(raw_blocks) && block_selection %in% names(raw_blocks)) {
-      map_countries <- union(block_countries, raw_blocks[[block_selection]])
+      map_countries <- base::union(block_countries, raw_blocks[[block_selection]])
     }
   }
 
