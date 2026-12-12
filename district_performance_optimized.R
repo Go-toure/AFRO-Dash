@@ -2055,8 +2055,32 @@ perf_im_server <- function(input, output, session, res_fn, tab_id = NULL, tab_va
       paste0("LQAS_district_maps_", per, ".png")
     },
     content = function(file) {
-      pl <- grid_plot()
-      ggplot2::ggsave(file, pl, width = 13.333, height = 7.5, dpi = 200, bg = "white")
+      err <- NULL
+      ok <- tryCatch({
+        pl <- grid_plot()
+        # ragg when installed (fast, no font problems), else the Cairo png device, else the default one
+        if (requireNamespace("ragg", quietly = TRUE)) {
+          ggplot2::ggsave(file, pl, width = 13.333, height = 7.5, dpi = 200, bg = "white", device = ragg::agg_png)
+        } else if (isTRUE(unname(grDevices::capabilities("cairo")))) {
+          ggplot2::ggsave(file, pl, width = 13.333, height = 7.5, dpi = 200, bg = "white", device = "png", type = "cairo")
+        } else {
+          ggplot2::ggsave(file, pl, width = 13.333, height = 7.5, dpi = 200, bg = "white")
+        }
+        file.exists(file) && isTRUE(file.size(file) > 2000)
+      }, error = function(e) { err <<- conditionMessage(e); FALSE })
+      if (!isTRUE(ok)) {
+        if (is.null(err)) err <- "the picture file came out empty"
+        message("[perf_im_download] ", err)
+        try(shiny::showNotification(paste("The picture could not be made:", err), type = "error", duration = 20), silent = TRUE)
+        # the download stays an image (never an error page): a small picture that says what went wrong
+        try({
+          grDevices::png(file, width = 1600, height = 520, res = 120)
+          op <- graphics::par(mar = c(0, 0, 0, 0)); graphics::plot.new()
+          graphics::text(0.5, 0.68, "The picture could not be made", cex = 1.7, font = 2)
+          graphics::text(0.5, 0.42, paste(strwrap(err, 95), collapse = "\n"), cex = 0.95)
+          graphics::par(op); grDevices::dev.off()
+        }, silent = TRUE)
+      }
     }
   )
 
