@@ -1506,7 +1506,7 @@ perf_im_ui <- function() {
       shiny::div(class = "pim-head", shiny::uiOutput("perf_im_head")),
       shiny::uiOutput("perf_im_bar"),
       shiny::div(class = "pim-controls",
-        shiny::actionButton("perf_im_play", "Play", icon = shiny::icon("play"), class = "btn btn-default pim-play"),
+        shiny::actionButton("perf_im_play", "Check", icon = shiny::icon("play"), class = "btn btn-default pim-play"),
         shiny::div(class = "pim-chips", shiny::radioButtons("perf_im_month", NULL, choices = c("..." = "1"), inline = TRUE)),
         shiny::div(class = "pim-zoom", style = "min-width:190px;",
                    shiny::selectInput("perf_im_zoom", NULL, choices = "All countries", width = "210px"))
@@ -1533,7 +1533,7 @@ perf_im_server <- function(input, output, session, res_fn, tab_id = NULL, tab_va
   shiny::observeEvent(prep(), {
     p <- prep()
     playing(FALSE)
-    shiny::updateActionButton(session, "perf_im_play", label = "Play", icon = shiny::icon("play"))
+    shiny::updateActionButton(session, "perf_im_play", label = "Check", icon = shiny::icon("play"))
     if (is.null(p)) return()
     shiny::updateRadioButtons(session, "perf_im_month", choices = stats::setNames(seq_along(p$months), p$labels),
                               selected = length(p$months), inline = TRUE)
@@ -1552,7 +1552,7 @@ perf_im_server <- function(input, output, session, res_fn, tab_id = NULL, tab_va
     p <- prep(); shiny::req(p)
     if (isTRUE(playing())) {
       playing(FALSE)
-      shiny::updateActionButton(session, "perf_im_play", label = "Play", icon = shiny::icon("play"))
+      shiny::updateActionButton(session, "perf_im_play", label = "Check", icon = shiny::icon("play"))
     } else {
       if (cur() >= length(p$months)) shiny::updateRadioButtons(session, "perf_im_month", selected = 1)
       playing(TRUE)
@@ -1566,7 +1566,7 @@ perf_im_server <- function(input, output, session, res_fn, tab_id = NULL, tab_va
     if (is.null(p)) return()
     if (i >= length(p$months)) {
       playing(FALSE)
-      shiny::updateActionButton(session, "perf_im_play", label = "Play", icon = shiny::icon("play"))
+      shiny::updateActionButton(session, "perf_im_play", label = "Check", icon = shiny::icon("play"))
     } else if (i >= 1) {
       shiny::updateRadioButtons(session, "perf_im_month", selected = i + 1)
     }
