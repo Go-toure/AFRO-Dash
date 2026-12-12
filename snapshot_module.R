@@ -180,7 +180,7 @@ snap_load_all <- function(files = SNAP_FILES) {
                        "number_of_hh_visited", "u5_present", "u5_fm"))
   ad <- rd(files$admin, c("Country", "Province", "District", "Response", "Round_Add", "Vaccine_type", "SIA_date",
                           "TotalNbrVaccPolio", "CVPolio", "PopPolio",
-                          "NbrVacMeasles", "CVMeasles", "PopMeasles", "NbrVacVitA", "NbrVacDeparasit", "NbrVacYF"))
+                          "NbrVacMeasles", "CVMeasles", "PopMeasles", "NbrVacVitA", "NbrVacDeparasit", "NbrVacYF", "TotalNbrVaccIPV"))
   im_pub <- tryCatch(attr(readRDS(files$im), "im_published_at"), error = function(e) NULL)
 
   # reference country names = the repository spelling
@@ -224,6 +224,7 @@ snap_load_all <- function(files = SNAP_FILES) {
     a$meas <- col("NbrVacMeasles")
     pm <- col("PopMeasles"); cm <- col("CVMeasles")
     a$meas_cv <- ifelse(!is.na(pm) & pm > 0 & !is.na(a$meas), a$meas / pm, cm)   # same rule as the polio coverage
+    a$ipv <- col("TotalNbrVaccIPV")   # IPV doses given in the district-round (only where IPV was part of the campaign)
     a$vita <- col("NbrVacVitA"); a$dewo <- col("NbrVacDeparasit"); a$yf <- col("NbrVacYF")
     a$year <- yr(a$date)
     a$month <- format(a$date, "%Y-%m")
@@ -482,6 +483,8 @@ snap_ui <- function(id) {
       shiny::uiOutput(ns("sec_admin")),
       snap_group("Measles", "measles(-rubella) vaccine given together with polio campaigns"),
       shiny::uiOutput(ns("sec_measles")),
+      snap_group("IPV", "inactivated polio vaccine given together with polio campaigns"),
+      shiny::uiOutput(ns("sec_ipv")),
       snap_group("Other interventions", "vitamin A, STH and yellow fever given together with polio campaigns"),
       shiny::uiOutput(ns("sec_other")),
       shiny::uiOutput(ns("sec_im")),
@@ -670,6 +673,7 @@ snap_server <- function(id, blocks = NULL, files = SNAP_FILES) {
       r
     }
     meas_metrics <- shiny::reactive({ a <- Af(); if (is.null(a)) list() else grp_calc(a, a$meas, a$meas_cv) })
+    ipv_metrics <- shiny::reactive({ a <- Af(); if (is.null(a) || is.null(a$ipv)) list() else grp_calc(a, a$ipv) })
     oth_metrics <- shiny::reactive({
       a <- Af(); if (is.null(a)) return(list())
       z <- function(x) ifelse(is.na(x), 0, x)
@@ -829,6 +833,18 @@ snap_server <- function(id, blocks = NULL, files = SNAP_FILES) {
                   "bullseye", "#E69F00", meter = r$cv_p))
     })
 
+    # ---- IPV --------------------------------------------------------------------------
+    output$sec_ipv <- shiny::renderUI({
+      r <- ipv_metrics()
+      if (!length(r)) return(shiny::div(class = "alert alert-warning", "No IPV activity with the campaigns for this selection."))
+      shiny::div(class = "snap-grid snap-grid-6",
+        snap_card("Doses administered", snap_fmt(r$doses), "IPV, all rounds summed", "syringe", "#0072B2", snap_full(r$doses)),
+        snap_card("Children vaccinated", snap_fmt(r$children), "largest monthly total per country, summed", "child", "#0072B2", snap_full(r$children)),
+        snap_card("Campaigns implemented", snap_fmt(r$campaigns), paste0(snap_full(r$countries), if (r$countries == 1) " country" else " countries"), "bullhorn", "#009E73", snap_full(r$campaigns)),
+        snap_card("Rounds implemented", snap_fmt(r$rounds), "campaign rounds", "redo-alt", "#009E73", snap_full(r$rounds)),
+        snap_card("Districts reached", snap_fmt(r$districts), "unique, any round", "map-marker-alt", "#009E73", snap_full(r$districts)))
+    })
+
     # ---- other interventions ----------------------------------------------------------
     output$sec_other <- shiny::renderUI({
       r <- oth_metrics()
@@ -878,7 +894,7 @@ snap_server <- function(id, blocks = NULL, files = SNAP_FILES) {
             shiny::tags$li(shiny::HTML("<b>Countries, provinces, districts</b>: unique values across the LQAS and IM repositories (names matched ignoring accents and punctuation). Settlements and facilities are counted per source, so a facility monitored by both IM and LQAS is counted in each.")),
             shiny::tags$li(shiny::HTML("<b>Doses administered</b>: total vaccinated in the administrative data, all rounds. <b>Children vaccinated</b>: same method as the Admin Data Overview (largest monthly total per country, summed), which avoids counting a child again in every round.")),
             shiny::tags$li(shiny::HTML("<b>Vaccine type</b>: the selector above the delivery cards filters the administrative records by vaccine (nOPV2, bOPV, co-administration = nOPV2 + bOPV in the same record, IPV, mOPV2); it also applies to the delivery trend charts. The Independent monitoring cards do not depend on it, as the LQAS and IM repositories hold no vaccine field.")),
-            shiny::tags$li(shiny::HTML("<b>Measles and other interventions</b>: recorded in the administrative data of the polio campaigns that carried them (integrated campaigns); each group counts only the district-rounds where it was delivered. Measles coverage is doses divided by the measles target population, as for polio. Other interventions = vitamin A, STH (soil-transmitted helminths) and yellow fever (no other intervention has data); IPV is shown under Polio.")),
+            shiny::tags$li(shiny::HTML("<b>IPV</b>: IPV doses recorded in the administrative data of the campaigns that included IPV (e.g. nOPV2 + bOPV + IPV); the group counts only the district-rounds where IPV was given, so it is a subset of the polio figures above, not an addition. <b>Measles and other interventions</b>: recorded in the administrative data of the polio campaigns that carried them (integrated campaigns); each group counts only the district-rounds where it was delivered. Measles coverage is doses divided by the measles target population, as for polio. Other interventions = vitamin A, STH (soil-transmitted helminths) and yellow fever (no other intervention has data); IPV is shown under Polio.")),
             shiny::tags$li(shiny::HTML("<b>Campaign type</b>: NID (national) and sNID (subnational) are read from the campaign name; older campaign names carry no type and only appear under All campaigns and Integrated. <b>Integrated</b>: campaigns that delivered measles, vitamin A, STH or yellow fever in at least one district-round together with polio vaccine. The selector applies to all the Campaign delivery groups and to the delivery trend charts.")),
             shiny::tags$li(shiny::HTML("<b>95% coverage</b>: share of district-rounds with administrative coverage of at least 95%.")),
             shiny::tags$li(shiny::HTML("<b>Campaign</b>: unique country + response. A campaign is <i>both</i> when it used nOPV and bOPV (in the same or different rounds).")))))
@@ -886,7 +902,7 @@ snap_server <- function(id, blocks = NULL, files = SNAP_FILES) {
 
     # ---- csv ----------------------------------------------------------------------------------
     snapshot_table <- shiny::reactive({
-      r <- im_metrics(); a <- adm_metrics(); mt <- meas_metrics(); ot <- oth_metrics()
+      r <- im_metrics(); a <- adm_metrics(); mt <- meas_metrics(); ip <- ipv_metrics(); ot <- oth_metrics()
       f <- function(sec, metric, val, note = "") data.frame(Section = sec, Metric = metric, Value = val, Note = note, stringsAsFactors = FALSE)
       rg <- sel_range()
       rg_txt <- if (is.null(rg)) "All" else paste(ifelse(is.na(rg[1]), "...", format(rg[1], "%Y-%m-%d")), "to", ifelse(is.na(rg[2]), "...", format(rg[2], "%Y-%m-%d")))
@@ -908,6 +924,9 @@ snap_server <- function(id, blocks = NULL, files = SNAP_FILES) {
         f("Campaign delivery - measles", "Doses administered", mt$doses), f("Campaign delivery - measles", "Children vaccinated", mt$children, "largest monthly total per country, summed"),
         f("Campaign delivery - measles", "Campaigns implemented", mt$campaigns), f("Campaign delivery - measles", "Rounds implemented", mt$rounds),
         f("Campaign delivery - measles", "Districts reached", mt$districts), f("Campaign delivery - measles", "Share of district-rounds >= 95%", round(100 * mt$cv_p, 1), "percent"),
+        f("Campaign delivery - IPV", "Doses administered", ip$doses), f("Campaign delivery - IPV", "Children vaccinated", ip$children, "largest monthly total per country, summed"),
+        f("Campaign delivery - IPV", "Campaigns implemented", ip$campaigns), f("Campaign delivery - IPV", "Rounds implemented", ip$rounds),
+        f("Campaign delivery - IPV", "Districts reached", ip$districts),
         f("Campaign delivery - other interventions", "Doses / treatments delivered", ot$doses, "vitamin A + STH + yellow fever"),
         f("Campaign delivery - other interventions", "Vitamin A", ot$vita), f("Campaign delivery - other interventions", "STH", ot$dewo),
         f("Campaign delivery - other interventions", "Yellow fever", ot$yf),
