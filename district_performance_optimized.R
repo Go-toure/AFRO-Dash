@@ -1214,7 +1214,7 @@ LQAS_PERF_BANDS <- c("high", "moderate", "poor", "very poor")
 LQAS_PERF_COLS  <- c("high" = "green4", "moderate" = "yellow", "poor" = "red", "very poor" = "brown4")
 # Neutral colours of the district maps (land without data, province lines, outlines, text)
 LQAS_MAP_UI <- list(
-  africa = "#EEF1F4", afro = "#F8F9FB", land = "#F5F7F9", province = "#E4E9ED",
+  africa = "#D6DCE1", afro = "#F8F9FB", land = "#F5F7F9", province = "#E4E9ED",
   outline = "#5A6B74", disputed = "#4D4D4D", ink = "#14303A", muted = "#6B7A82"
 )
 
@@ -1661,13 +1661,13 @@ perf_im_grid_plot <- function(res, months_sel, max_months = 24L) {
   bb <- if (!is.null(iv$view)) iv$view else sf::st_bbox(pd)
   xl <- c(bb[["xmin"]], bb[["xmax"]]); yl <- c(bb[["ymin"]], bb[["ymax"]])
   asp <- diff(xl) / diff(yl)
-  nc <- perf_im_grid_ncol(n, asp)
+  nc <- perf_im_grid_ncol(n, min(asp, 1))   # wide frames (islands in the view) must not push the layout to 4 narrow columns: 12 months = 6 x 2 on the 16:9 picture
 
   cols <- stats::setNames(perf_im_hex(LQAS_PERF_COLS[bands]), bands)
   ui <- LQAS_MAP_UI
   blk <- if (!is.null(iv$block)) paste0(iv$block, " block") else "All countries"
   per <- if (n > 1) paste0(format(min(months), "%b %Y"), " to ", format(max(months), "%b %Y")) else format(months, "%b %Y")
-  strip_sz <- if (n > 12) 8.5 else if (n > 6) 10 else 11.5
+  strip_sz <- if (n > 12) 8.5 else if (nc >= 6) 9.5 else if (n > 6) 10 else 11.5
 
   extra <- list()
   if (!is.null(iv$others)) extra <- c(extra, list(ggplot2::geom_sf(data = iv$others, fill = ui$africa, colour = "#B9C2C8", linewidth = 0.2)[[1]]))
@@ -1745,7 +1745,7 @@ function init(){
     S.base=mk(\'path\',{fill:\'#F5F7F9\',stroke:\'#FFFFFF\',\'stroke-width\':\'0.8\',\'fill-rule\':\'evenodd\',\'vector-effect\':\'non-scaling-stroke\'});
     S.gD=mk(\'g\',{});
     S.out=mk(\'path\',{fill:\'none\',stroke:\'#5A6B74\',\'stroke-width\':\'0.9\',\'fill-rule\':\'evenodd\',\'vector-effect\':\'non-scaling-stroke\',\'pointer-events\':\'none\'});
-    S.oth=mk(\'path\',{fill:\'#EEF1F4\',stroke:\'#B9C2C8\',\'stroke-width\':\'0.6\',\'fill-rule\':\'evenodd\',\'vector-effect\':\'non-scaling-stroke\',\'pointer-events\':\'none\'});
+    S.oth=mk(\'path\',{fill:\'#D6DCE1\',stroke:\'#B9C2C8\',\'stroke-width\':\'0.6\',\'fill-rule\':\'evenodd\',\'vector-effect\':\'non-scaling-stroke\',\'pointer-events\':\'none\'});
     S.ws=mk(\'path\',{fill:\'#4D4D4D\',stroke:\'#595959\',\'stroke-width\':\'0.6\',\'fill-rule\':\'evenodd\',\'vector-effect\':\'non-scaling-stroke\',\'pointer-events\':\'none\'});
     [S.base,S.gD,S.out,S.oth,S.ws].forEach(function(e){s.appendChild(e);});
     S.base.setAttribute(\'pointer-events\',\'none\');
@@ -1998,6 +1998,7 @@ perf_im_server <- function(input, output, session, res_fn, tab_id = NULL, tab_va
     leg <- lapply(p$bands, function(b) {
       shiny::span(shiny::span(class = "dot", style = paste0("background:", p$cols[[b]], ";")), paste0(b, " (", m$counts[[b]], ")"))
     })
+    leg <- c(leg, list(shiny::span(shiny::span(class = "dot", style = "background:#D6DCE1;border:1px solid #B9C2C8;"), "outside AFRO")))
     shiny::tagList(shiny::div(class = "pim-bar", segs), shiny::div(class = "pim-legend", leg))
   })
 
@@ -2026,7 +2027,7 @@ perf_im_server <- function(input, output, session, res_fn, tab_id = NULL, tab_va
       base = p$cty_path, oth = p$oth_path, ws = p$wsh_path,
       paths = paste(p$xy(idx), collapse = "\n"), fill = as.list(fill_of(m, idx)), text = as.list(m$text[idx]),
       vb = as.list(view_box(p, z)), title = format(m$month, "%B %Y"),
-      legend = unname(lapply(p$bands, function(b) list(b, p$cols[[b]])))))
+      legend = c(unname(lapply(p$bands, function(b) list(b, p$cols[[b]]))), list(list("Outside AFRO", "#D6DCE1")))))
   })
 
   # all months of the period as one picture (the same picture is what the download saves)
