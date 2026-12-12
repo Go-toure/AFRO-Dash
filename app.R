@@ -6488,6 +6488,12 @@ ui_for_block <- function() dashboardPage(
                       ),
                 
                       tabPanel(
+                        tags$div(icon("mouse-pointer"), "Interactive Map"),
+                        value = "perf_interactive",
+                        perf_im_ui()
+                      ),
+
+                      tabPanel(
                         tags$div(icon("chart-bar"), "Stacked Bars"),
                   
                         tags$p(
@@ -10820,6 +10826,8 @@ server <- function(input, output, session) {
     req(district_perf_analysis())
     district_perf_analysis()$multiplot
   })
+  # Interactive map of the same results (defined in district_performance_optimized.R); prepared only when its tab is opened
+  perf_im_server(input, output, session, district_perf_analysis, tab_id = "perf_tabs", tab_value = "perf_interactive")
   
   # ---- Stacked bars: share of results by band; country -> province -> district follows the selection of the analysis ----
   perf_stack_plot <- reactive({

@@ -724,6 +724,7 @@ district_lqas_performance <- function(data,
   country_layer  <- all_countries |> dplyr::filter(ADM0_NAME %in% map_countries)
   province_layer <- all_provinces |> dplyr::filter(ADM0_NAME %in% map_countries)
   district_layer <- all_districts |> dplyr::filter(ADM0_NAME %in% block_countries)
+  district_layer$.fid <- seq_len(nrow(district_layer))   # polygon id, used by the interactive map
 
   AFRO_layer <- tryCatch(all_countries |> dplyr::filter(WHO_REGION == "AFRO"), error = function(e) NULL)
   Africa     <- tryCatch(all_countries |> dplyr::filter(WORLD_CONTINENTS == "AFRICA"), error = function(e) NULL)
@@ -795,6 +796,27 @@ district_lqas_performance <- function(data,
     }
     padx <- 0.02 * (bb[["xmax"]] - bb[["xmin"]]); pady <- 0.02 * (bb[["ymax"]] - bb[["ymin"]])
     c(xmin = bb[["xmin"]] - padx, xmax = bb[["xmax"]] + padx, ymin = bb[["ymin"]] - pady, ymax = bb[["ymax"]] + pady)
+  }, error = function(e) NULL)
+
+  # Matched geometry + results for the interactive map (tab "Interactive Map"); built from the same join as the static maps
+  iv <- tryCatch({
+    jd  <- sf::st_drop_geometry(joined_all)
+    gcol <- function(nm) if (nm %in% names(jd)) jd[[nm]] else rep(NA, nrow(jd))
+    rows <- data.frame(
+      .fid = jd$.fid, month = as.Date(jd$yearmonth), date = as.Date(jd$round_start_date),
+      performance = as.character(jd$performance),
+      ADM0_NAME = as.character(jd$ADM0_NAME), ADM1_NAME = as.character(jd$ADM1_NAME), ADM2_NAME = as.character(jd$ADM2_NAME),
+      vaccine = as.character(gcol("vaccine.type")), round = as.character(gcol("roundNumber")),
+      sampled = suppressWarnings(as.numeric(gcol("total_sampled"))),
+      vaccinated = suppressWarnings(as.numeric(gcol("total_vaccinated"))),
+      stringsAsFactors = FALSE, check.names = FALSE
+    )
+    list(
+      rows = rows,
+      shapes = district_layer[district_layer$.fid %in% unique(rows$.fid), c(".fid", "ADM0_NAME", "ADM1_NAME", "ADM2_NAME")],
+      countries = country_layer[, "ADM0_NAME"],
+      view = if (!is.null(view_bb)) view_bb else sf::st_bbox(country_layer)
+    )
   }, error = function(e) NULL)
 
   for (sel_date in unique_months) {
@@ -1115,6 +1137,7 @@ district_lqas_performance <- function(data,
 
   list(
     multiplot       = multiplot,
+    iv              = iv,
     map_aspect      = map_aspect,
     map_ncol        = ncol_value,
     map_nrow        = nrow_value,
@@ -1316,4 +1339,314 @@ lqas_perf_stack_gg <- function(df, selection = NULL, by_month = FALSE, period_te
     }
   }
   p
+}
+
+
+# ============================================================
+# Interactive district map (tab "Interactive Map" of the District Performance page)
+# One large map with month buttons and a play button, hover details per district (name, result, sample and
+# vaccinated numbers, result of every month), a country zoom, and a counts bar that follows the month.
+# Built from `res$iv`, the matched geometry + results that district_lqas_performance() already computed, so the map
+# always agrees with the static maps. Needs plotly (already used by the app); the colours are LQAS_PERF_COLS.
+# ============================================================
+
+perf_im_hex <- function(x) {
+  m <- grDevices::col2rgb(x)
+  grDevices::rgb(m[1, ], m[2, ], m[3, ], maxColorValue = 255)
+}
+
+# polygons as x/y vectors for a plotly "scatter" trace (rings separated by NA): plain SVG, no map tiles, no web
+# request, no WebGL. Coordinates are in thousandths of a degree, rounded to whole numbers (about 100 m): plotly writes
+# a decimal number with 17 digits, an integer with 5, which cuts the size of the figure to a third. The axes are hidden,
+# so the unit does not show anywhere.
+perf_im_xy <- function(g) {
+  one <- function(geom) {
+    co <- sf::st_coordinates(geom)
+    if (!length(co)) return(list(x = numeric(0), y = numeric(0)))
+    k <- ncol(co)
+    # ring id = every column after X, Y except the last-but-one grouping levels: use all index columns together
+    idx <- if (k > 2) do.call(paste, c(as.data.frame(co[, 3:k, drop = FALSE]), sep = "_")) else rep("1", nrow(co))
+    ring <- match(idx, unique(idx))
+    pieces <- split(seq_len(nrow(co)), ring)
+    x <- numeric(0); y <- numeric(0)
+    for (ix in pieces) { x <- c(x, round(co[ix, 1] * 1000), NA); y <- c(y, round(co[ix, 2] * 1000), NA) }
+    list(x = x, y = y)
+  }
+  lapply(sf::st_geometry(g), one)
+}
+
+# outline of polygons as one path with NA between the pieces (for a "lines" trace)
+perf_im_lines <- function(g) {
+  xy <- perf_im_xy(sf::st_boundary(sf::st_geometry(g)))
+  list(x = unlist(lapply(xy, `[[`, "x")), y = unlist(lapply(xy, `[[`, "y")))
+}
+
+perf_im_hover <- function(d_month, hist_txt, labels_cols) {
+  # d_month: rows of ONE district in one month (latest round last)
+  d_month <- d_month[order(d_month$date), , drop = FALSE]
+  last <- d_month[nrow(d_month), , drop = FALSE]
+  smp <- sum(d_month$sampled, na.rm = TRUE); vac <- sum(d_month$vaccinated, na.rm = TRUE)
+  pct <- if (smp > 0) paste0(round(100 * vac / smp), "%") else "n/a"
+  perf <- as.character(last$performance)
+  head <- paste0("<b>", last$ADM2_NAME, "</b><br><span style='color:#6B7A82'>", last$ADM1_NAME, ", ", last$ADM0_NAME, "</span>")
+  res_line <- paste0("<br><span style='color:", labels_cols[[perf]], "'>■</span> <b>", toupper(substr(perf, 1, 1)), substr(perf, 2, nchar(perf)),
+                     "</b> in ", format(last$month, "%b %Y"))
+  nres <- nrow(d_month)
+  mixed <- if (nres > 1) paste0("<br><span style='color:#6B7A82'>", nres, " results this month: ",
+                                paste(names(table(d_month$performance)), table(d_month$performance), sep = " x", collapse = ", "), "</span>") else ""
+  num <- paste0("<br>Sampled ", format(smp, big.mark = ","), "  |  Vaccinated ", format(vac, big.mark = ","), " (", pct, ")")
+  camp <- paste0(c(if (!is.na(last$vaccine) && nzchar(last$vaccine)) last$vaccine, if (!is.na(last$round) && nzchar(as.character(last$round))) as.character(last$round)), collapse = " | ")
+  camp <- if (nzchar(camp)) paste0("<br><span style='color:#6B7A82'>", camp, "</span>") else ""
+  hist <- if (!is.null(hist_txt) && !is.na(hist_txt)) paste0("<br><br><i>Result by month</i><br>", hist_txt) else ""
+  paste0(head, res_line, mixed, num, camp, hist)
+}
+
+# x / y axis ranges that fit a bounding box (a little air around it)
+perf_im_range <- function(bb, pad = 0.03) {
+  dx <- (bb[["xmax"]] - bb[["xmin"]]) * pad; dy <- (bb[["ymax"]] - bb[["ymin"]]) * pad
+  list(x = 1000 * c(bb[["xmin"]] - dx, bb[["xmax"]] + dx), y = 1000 * c(bb[["ymin"]] - dy, bb[["ymax"]] + dy))
+}
+
+perf_im_prepare <- function(res) {
+  iv <- res$iv
+  old_s2 <- sf::sf_use_s2(FALSE)          # planar geometry is much faster here and exact enough for drawing
+  on.exit(sf::sf_use_s2(old_s2), add = TRUE)
+  if (is.null(iv) || is.null(iv$rows) || !nrow(iv$rows) || is.null(iv$shapes) || !nrow(iv$shapes)) return(NULL)
+  bands <- LQAS_PERF_BANDS
+  cols  <- stats::setNames(perf_im_hex(LQAS_PERF_COLS[bands]), bands)
+  rows <- iv$rows
+  rows <- rows[rows$performance %in% bands, , drop = FALSE]
+  if (!nrow(rows)) return(NULL)
+  months <- sort(unique(rows$month))
+  shp <- iv$shapes
+  shp <- shp[order(shp$.fid), , drop = FALSE]
+  fid <- paste0("f", shp$.fid)
+
+  g <- sf::st_geometry(shp)
+  g <- tryCatch(suppressWarnings(sf::st_simplify(g, preserveTopology = TRUE, dTolerance = 0.005)), error = function(e) g)
+  g <- sf::st_make_valid(g)
+  dist_xy <- perf_im_xy(g)
+
+  cg  <- sf::st_geometry(iv$countries)
+  cg  <- tryCatch(suppressWarnings(sf::st_simplify(cg, preserveTopology = TRUE, dTolerance = 0.01)), error = function(e) cg)
+  cg  <- sf::st_make_valid(cg)
+  cty_xy <- perf_im_xy(cg)
+  cty_x <- unlist(lapply(cty_xy, `[[`, "x")); cty_y <- unlist(lapply(cty_xy, `[[`, "y"))
+  ln  <- perf_im_lines(cg)
+
+  # one row per district and month in the hover; result of every month as a short history
+  rows$key <- paste(rows$.fid, format(rows$month))
+  rows <- rows[order(rows$date), , drop = FALSE]
+  last_by_month <- rows[!duplicated(rows$key, fromLast = TRUE), , drop = FALSE]
+  last_by_month <- last_by_month[order(last_by_month$month), , drop = FALSE]
+  hist_by_fid <- tapply(
+    paste0(format(last_by_month$month, "%b %y"), ": ", last_by_month$performance),
+    last_by_month$.fid,
+    function(v) if (length(v) > 1) paste(v, collapse = "  |  ") else NA_character_
+  )
+
+  by_month <- lapply(seq_along(months), function(i) {
+    m <- months[i]
+    d <- rows[rows$month == m, , drop = FALSE]
+    fill <- rep("rgba(0,0,0,0)", nrow(shp)); line <- rep("rgba(0,0,0,0)", nrow(shp))
+    tx <- rep("", nrow(shp)); hi <- rep("skip", nrow(shp))
+    if (nrow(d)) {
+      sp <- split(d, d$.fid)
+      for (k in names(sp)) {
+        j <- match(as.integer(k), shp$.fid)
+        if (is.na(j)) next
+        dd <- sp[[k]]; dd <- dd[order(dd$date), , drop = FALSE]
+        fill[j] <- cols[[as.character(dd$performance[nrow(dd)])]]; line[j] <- "#FFFFFF"; hi[j] <- "text"
+        h <- hist_by_fid[k]
+        tx[j] <- perf_im_hover(dd, if (length(h)) unname(h) else NA_character_, cols)
+      }
+    }
+    cnt <- dplyr::count(dplyr::distinct(d[, c("ADM0_NAME", "ADM1_NAME", "ADM2_NAME", "performance")]), performance, name = "n")
+    n_by <- stats::setNames(rep(0L, length(bands)), bands)
+    n_by[as.character(cnt$performance)] <- as.integer(cnt$n)
+    list(fill = fill, line = line, text = tx, hover = hi, counts = n_by, month = m)
+  })
+
+  cb <- lapply(split(seq_len(nrow(shp)), shp$ADM0_NAME), function(ix) {
+    xs <- unlist(lapply(dist_xy[ix], `[[`, "x")); ys <- unlist(lapply(dist_xy[ix], `[[`, "y"))
+    c(min(xs, na.rm = TRUE), min(ys, na.rm = TRUE), max(xs, na.rm = TRUE), max(ys, na.rm = TRUE)) / 1000
+  })
+  list(
+    bands = bands, cols = cols, months = months, labels = format(months, "%b %Y"),
+    dist_xy = dist_xy, cty_x = cty_x, cty_y = cty_y, ln = ln, by_month = by_month,
+    view = iv$view, country_bb = cb, countries = sort(names(cb))
+  )
+}
+
+perf_im_ui <- function() {
+  css <- "
+.pim-wrap { padding: 4px 2px 10px 2px; }
+.pim-head { display:flex; flex-wrap:wrap; align-items:center; gap:10px 18px; margin: 2px 0 8px 0; }
+.pim-title { font-size: 20px; font-weight: 700; color:#14303A; line-height:1.15; }
+.pim-sub { color:#6B7A82; font-size: 13px; margin-top:1px; }
+.pim-bar { display:flex; height: 30px; border-radius: 8px; overflow:hidden; margin: 6px 0 4px 0; background:#EEF1F4; }
+.pim-bar div { display:flex; align-items:center; justify-content:center; font-weight:700; font-size:12.5px; min-width:2px; transition: flex .35s ease; }
+.pim-legend { display:flex; flex-wrap:wrap; gap:4px 16px; font-size:12.5px; color:#14303A; margin-bottom:6px; }
+.pim-legend span.dot { display:inline-block; width:10px; height:10px; border-radius:3px; margin-right:5px; vertical-align:-1px; }
+.pim-controls { display:flex; flex-wrap:wrap; align-items:center; gap:6px 12px; margin: 8px 0 4px 0; }
+.pim-controls .form-group { margin-bottom:0; }
+.pim-chips .shiny-options-group { display:flex; flex-wrap:wrap; gap:6px; }
+.pim-chips .radio-inline { margin:0 !important; padding:0 !important; }
+.pim-chips .radio-inline input { position:absolute; opacity:0; width:0; height:0; }
+.pim-chips .radio-inline span { display:inline-block; padding:5px 13px; border:1px solid #D5DCE1; border-radius:999px; background:#fff; color:#33454E; font-size:12.5px; cursor:pointer; transition: all .15s ease; }
+.pim-chips .radio-inline span:hover { border-color:#14303A; }
+.pim-chips .radio-inline:has(input:checked) span { background:#14303A; border-color:#14303A; color:#fff; font-weight:600; }
+.pim-play { border-radius:999px !important; padding:5px 16px !important; font-weight:600; }
+.pim-zoom .selectize-input { min-height: 30px; padding: 4px 8px; }
+.pim-note { color:#8A979E; font-size:12px; margin-top:4px; }
+"
+  shiny::tagList(
+    shiny::tags$style(shiny::HTML(css)),
+    shiny::div(class = "pim-wrap",
+      shiny::div(class = "pim-head", shiny::uiOutput("perf_im_head")),
+      shiny::uiOutput("perf_im_bar"),
+      shiny::div(class = "pim-controls",
+        shiny::actionButton("perf_im_play", "Play", icon = shiny::icon("play"), class = "btn btn-default pim-play"),
+        shiny::div(class = "pim-chips", shiny::radioButtons("perf_im_month", NULL, choices = c("..." = "1"), inline = TRUE)),
+        shiny::div(class = "pim-zoom", style = "min-width:190px;",
+                   shiny::selectInput("perf_im_zoom", NULL, choices = "All countries", width = "210px"))
+      ),
+      plotly::plotlyOutput("perf_im_map", height = "640px"),
+      shiny::div(class = "pim-note",
+                 "Hover a district for its details. Scroll to zoom, drag to pan, double-click to reset. The camera icon saves a picture of the current view.")
+    )
+  )
+}
+
+# tab_id / tab_value: the map is only prepared once its tab is open (preparing it takes a couple of seconds)
+perf_im_server <- function(input, output, session, res_fn, tab_id = NULL, tab_value = NULL) {
+  playing <- shiny::reactiveVal(FALSE)
+
+  prep <- shiny::reactive({
+    if (!is.null(tab_id)) shiny::req(identical(input[[tab_id]], tab_value))
+    res <- res_fn()
+    shiny::req(res)
+    p <- tryCatch(perf_im_prepare(res), error = function(e) { message("perf_im_prepare: ", conditionMessage(e)); NULL })
+    p
+  })
+
+  shiny::observeEvent(prep(), {
+    p <- prep()
+    playing(FALSE)
+    shiny::updateActionButton(session, "perf_im_play", label = "Play", icon = shiny::icon("play"))
+    if (is.null(p)) return()
+    shiny::updateRadioButtons(session, "perf_im_month", choices = stats::setNames(seq_along(p$months), p$labels),
+                              selected = length(p$months), inline = TRUE)
+    shiny::updateSelectInput(session, "perf_im_zoom", choices = c("All countries", p$countries), selected = "All countries")
+  }, ignoreNULL = FALSE)
+
+  cur <- shiny::reactive({
+    p <- prep(); shiny::req(p)
+    i <- suppressWarnings(as.integer(input$perf_im_month))
+    if (length(i) != 1 || is.na(i) || i < 1 || i > length(p$months)) i <- length(p$months)
+    i
+  })
+
+  # play / pause: one month every 1.6 s, stops on the last one
+  shiny::observeEvent(input$perf_im_play, {
+    p <- prep(); shiny::req(p)
+    if (isTRUE(playing())) {
+      playing(FALSE)
+      shiny::updateActionButton(session, "perf_im_play", label = "Play", icon = shiny::icon("play"))
+    } else {
+      if (cur() >= length(p$months)) shiny::updateRadioButtons(session, "perf_im_month", selected = 1)
+      playing(TRUE)
+      shiny::updateActionButton(session, "perf_im_play", label = "Pause", icon = shiny::icon("pause"))
+    }
+  })
+  shiny::observe({
+    shiny::req(isTRUE(playing()))
+    shiny::invalidateLater(1600, session)
+    p <- shiny::isolate(prep()); i <- shiny::isolate(cur())
+    if (is.null(p)) return()
+    if (i >= length(p$months)) {
+      playing(FALSE)
+      shiny::updateActionButton(session, "perf_im_play", label = "Play", icon = shiny::icon("play"))
+    } else if (i >= 1) {
+      shiny::updateRadioButtons(session, "perf_im_month", selected = i + 1)
+    }
+  })
+
+  output$perf_im_head <- shiny::renderUI({
+    p <- prep()
+    if (is.null(p)) return(shiny::div(class = "pim-sub", "No district results to map for the current selection."))
+    m <- p$by_month[[cur()]]
+    n <- sum(m$counts)
+    pct <- if (n > 0) round(100 * m$counts[["high"]] / n) else 0
+    shiny::div(
+      shiny::div(class = "pim-title", format(m$month, "%B %Y")),
+      shiny::div(class = "pim-sub", paste0(format(n, big.mark = ","), " districts  |  ", pct, "% high"))
+    )
+  })
+
+  output$perf_im_bar <- shiny::renderUI({
+    p <- prep(); shiny::req(p)
+    m <- p$by_month[[cur()]]
+    n <- sum(m$counts)
+    txt <- c(high = "#fff", moderate = "#14303A", poor = "#fff", "very poor" = "#fff")
+    segs <- lapply(p$bands, function(b) {
+      k <- m$counts[[b]]
+      if (k <= 0) return(NULL)
+      shiny::div(style = sprintf("flex:%d;background:%s;color:%s;", k, p$cols[[b]], txt[[b]]), if (k / max(n, 1) >= 0.04) k else "")
+    })
+    leg <- lapply(p$bands, function(b) {
+      shiny::span(shiny::span(class = "dot", style = paste0("background:", p$cols[[b]], ";")), paste0(b, " (", m$counts[[b]], ")"))
+    })
+    shiny::tagList(shiny::div(class = "pim-bar", segs), shiny::div(class = "pim-legend", leg))
+  })
+
+  output$perf_im_map <- plotly::renderPlotly({
+    p <- prep(); shiny::req(p)
+    m <- p$by_month[[length(p$months)]]
+    rg <- perf_im_range(p$view)
+    n <- length(p$dist_xy)
+    hl <- list(bgcolor = "#FFFFFF", bordercolor = "#D5DCE1", align = "left", font = list(color = "#14303A", size = 12.5))
+    tr <- vector("list", n + 2L)
+    tr[[1]] <- list(type = "scatter", mode = "lines", x = p$cty_x, y = p$cty_y, fill = "toself", fillcolor = "#F5F7F9",
+                    line = list(color = "#FFFFFF", width = 0.8), hoverinfo = "skip", showlegend = FALSE, name = "base")
+    for (i in seq_len(n)) {
+      tr[[i + 1L]] <- list(type = "scatter", mode = "lines", x = p$dist_xy[[i]]$x, y = p$dist_xy[[i]]$y, fill = "toself",
+                           fillcolor = m$fill[i], line = list(color = m$line[i], width = 0.4), hoveron = "fills",
+                           hoverinfo = m$hover[i], text = m$text[i], hoverlabel = hl, showlegend = FALSE, name = "")
+    }
+    tr[[n + 2L]] <- list(type = "scatter", mode = "lines", x = p$ln$x, y = p$ln$y, line = list(color = "#5A6B74", width = 0.9),
+                         hoverinfo = "skip", showlegend = FALSE, name = "borders")
+    w <- plotly::plot_ly()
+    w <- plotly::plotly_build(w)
+    w$x$data <- tr
+    w <- plotly::layout(w,
+      xaxis = list(visible = FALSE, range = rg$x, fixedrange = FALSE, constrain = "domain"),
+      yaxis = list(visible = FALSE, range = rg$y, fixedrange = FALSE, scaleanchor = "x", scaleratio = 1, constrain = "domain"),
+      margin = list(l = 0, r = 0, t = 0, b = 0), paper_bgcolor = "rgba(0,0,0,0)", plot_bgcolor = "rgba(0,0,0,0)",
+      dragmode = "pan", showlegend = FALSE, hovermode = "closest")
+    plotly::config(w, displaylogo = FALSE, scrollZoom = TRUE,
+                   modeBarButtonsToRemove = c("select2d", "lasso2d", "toggleSpikelines", "hoverClosestCartesian", "hoverCompareCartesian"),
+                   toImageButtonOptions = list(format = "png", filename = "lqas_district_map", scale = 2))
+  })
+
+  # month change: only the colours and texts are swapped, so the zoom the user chose is kept
+  shiny::observe({
+    p <- prep(); shiny::req(p)
+    i <- cur()
+    m <- p$by_month[[i]]
+    n <- length(p$dist_xy)
+    proxy <- plotly::plotlyProxy("perf_im_map", session)
+    plotly::plotlyProxyInvoke(proxy, "restyle",
+      list(fillcolor = as.list(m$fill), "line.color" = as.list(m$line), text = as.list(m$text), hoverinfo = as.list(m$hover)),
+      as.list(seq_len(n)))
+  })
+
+  shiny::observeEvent(input$perf_im_zoom, {
+    p <- prep(); shiny::req(p)
+    z <- input$perf_im_zoom
+    bb <- if (!is.null(z) && z %in% names(p$country_bb)) p$country_bb[[z]] else NULL
+    rg <- if (is.null(bb)) perf_im_range(p$view) else perf_im_range(c(xmin = bb[1], ymin = bb[2], xmax = bb[3], ymax = bb[4]), pad = 0.08)
+    plotly::plotlyProxyInvoke(plotly::plotlyProxy("perf_im_map", session), "relayout",
+                              list(xaxis.range = as.list(rg$x), yaxis.range = as.list(rg$y)))
+  }, ignoreInit = TRUE)
 }
