@@ -6464,6 +6464,12 @@ ui_for_block <- function() dashboardPage(
                       id = "perf_tabs",
                 
                       tabPanel(
+                        tags$div(icon("mouse-pointer"), "Interactive Map"),
+                        value = "perf_interactive",
+                        perf_im_ui()
+                      ),
+
+                      tabPanel(
                         tags$div(icon("globe"), "Performance Maps"),
                   
                         div(
@@ -6487,12 +6493,6 @@ ui_for_block <- function() dashboardPage(
                         )
                       ),
                 
-                      tabPanel(
-                        tags$div(icon("mouse-pointer"), "Interactive Map"),
-                        value = "perf_interactive",
-                        perf_im_ui()
-                      ),
-
                       tabPanel(
                         tags$div(icon("chart-bar"), "Stacked Bars"),
                   
