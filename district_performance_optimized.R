@@ -815,7 +815,8 @@ district_lqas_performance <- function(data,
       rows = rows,
       shapes = district_layer[district_layer$.fid %in% unique(rows$.fid), c(".fid", "ADM0_NAME", "ADM1_NAME", "ADM2_NAME")],
       countries = country_layer[, "ADM0_NAME"],
-      view = if (!is.null(view_bb)) view_bb else sf::st_bbox(country_layer)
+      view = if (!is.null(view_bb)) view_bb else sf::st_bbox(country_layer),
+      block = if (!is.null(block_selection) && length(block_selection) == 1) as.character(block_selection) else NULL
     )
   }, error = function(e) NULL)
 
@@ -1489,6 +1490,90 @@ perf_im_prepare <- function(res) {
   )
 }
 
+# ---- all months of a period on one picture (for slides): small maps, one per month ----
+# number of columns that gives the biggest maps on a 16:9 page for a map of the given width / height
+perf_im_grid_ncol <- function(n, asp, W = 13.3, H = 6.2) {
+  best <- 1L; best_area <- -1
+  for (nc in seq_len(n)) {
+    nr <- ceiling(n / nc)
+    w <- min(W / nc, (H / nr) * asp)
+    if (w * w > best_area) { best_area <- w * w; best <- nc }
+  }
+  as.integer(best)
+}
+
+perf_im_grid_plot <- function(res, months_sel, max_months = 24L) {
+  iv <- res$iv
+  if (is.null(iv)) stop("No district results to map.")
+  old_s2 <- sf::sf_use_s2(FALSE)
+  on.exit(sf::sf_use_s2(old_s2), add = TRUE)
+  bands <- LQAS_PERF_BANDS
+  rows <- iv$rows
+  rows <- rows[rows$performance %in% bands & rows$month %in% months_sel, , drop = FALSE]
+  if (!nrow(rows)) stop("No district results in this period.")
+  rows <- rows[order(rows$date), , drop = FALSE]
+  last <- rows[!duplicated(paste(rows$.fid, rows$month), fromLast = TRUE), , drop = FALSE]
+  months <- sort(unique(last$month)); n <- length(months)
+  if (n > max_months) stop("Too many months for one picture (", n, "). Choose a period of ", max_months, " months or fewer, for example a year.")
+
+  shp <- iv$shapes[iv$shapes$.fid %in% last$.fid, , drop = FALSE]
+  g <- sf::st_geometry(shp)
+  g <- tryCatch(suppressWarnings(sf::st_simplify(g, preserveTopology = TRUE, dTolerance = 0.02)), error = function(e) g)
+  g <- sf::st_make_valid(g)
+  cty <- iv$countries
+  cg <- sf::st_geometry(cty)
+  cg <- tryCatch(suppressWarnings(sf::st_simplify(cg, preserveTopology = TRUE, dTolerance = 0.03)), error = function(e) cg)
+  cty <- sf::st_sf(ADM0_NAME = cty$ADM0_NAME, geometry = sf::st_make_valid(cg))
+
+  lab <- vapply(months, function(m) {
+    d <- last[last$month == m, , drop = FALSE]
+    paste0(format(m, "%b %Y"), "\n", nrow(d), " districts, ", round(100 * mean(d$performance == "high")), "% high")
+  }, character(1))
+  pd <- sf::st_sf(
+    month_lab = factor(lab[match(last$month, months)], levels = lab),
+    performance = factor(last$performance, levels = bands),
+    geometry = g[match(last$.fid, shp$.fid)]
+  )
+
+  bb <- sf::st_bbox(pd)
+  padx <- (bb[["xmax"]] - bb[["xmin"]]) * 0.04; pady <- (bb[["ymax"]] - bb[["ymin"]]) * 0.04
+  xl <- c(bb[["xmin"]] - padx, bb[["xmax"]] + padx); yl <- c(bb[["ymin"]] - pady, bb[["ymax"]] + pady)
+  asp <- diff(xl) / diff(yl)
+  nc <- perf_im_grid_ncol(n, asp)
+
+  cols <- stats::setNames(perf_im_hex(LQAS_PERF_COLS[bands]), bands)
+  ui <- LQAS_MAP_UI
+  blk <- if (!is.null(iv$block)) paste0(iv$block, " block") else "All countries"
+  per <- if (n > 1) paste0(format(min(months), "%b %Y"), " to ", format(max(months), "%b %Y")) else format(months, "%b %Y")
+  strip_sz <- if (n > 12) 8.5 else if (n > 6) 10 else 11.5
+
+  ggplot2::ggplot() +
+    ggplot2::geom_sf(data = cty, fill = ui$land, colour = "#FFFFFF", linewidth = 0.25) +
+    ggplot2::geom_sf(data = pd, ggplot2::aes(fill = performance), colour = "#FFFFFF", linewidth = 0.04) +
+    ggplot2::geom_sf(data = cty, fill = NA, colour = ui$outline, linewidth = 0.2) +
+    ggplot2::scale_fill_manual(values = cols, breaks = bands, drop = FALSE, name = NULL,
+                               labels = paste0(toupper(substr(bands, 1, 1)), substr(bands, 2, nchar(bands)))) +
+    ggplot2::facet_wrap(~month_lab, ncol = nc) +
+    ggplot2::coord_sf(xlim = xl, ylim = yl, expand = FALSE) +
+    ggplot2::labs(title = "LQAS performance by district and month",
+                  subtitle = paste0(blk, "  |  ", per),
+                  caption = paste("Source: PEP SIA Repository |", blk, "| \u00A9 WHO AFRO GIS CENTRE | Production date:", Sys.Date())) +
+    ggplot2::theme_void(base_size = 11) +
+    ggplot2::theme(
+      plot.background = ggplot2::element_rect(fill = "#FFFFFF", colour = NA),
+      plot.title = ggplot2::element_text(size = 19, face = "bold", hjust = 0, colour = ui$ink, margin = ggplot2::margin(b = 3)),
+      plot.subtitle = ggplot2::element_text(size = 11, hjust = 0, colour = ui$muted, margin = ggplot2::margin(b = 6)),
+      plot.caption = ggplot2::element_text(size = 8.5, hjust = 1, colour = ui$muted, margin = ggplot2::margin(t = 6)),
+      plot.title.position = "plot", plot.caption.position = "plot",
+      strip.text = ggplot2::element_text(size = strip_sz, hjust = 0, colour = ui$ink, lineheight = 1.05, margin = ggplot2::margin(b = 3, t = 4)),
+      legend.position = "top", legend.justification = "left",
+      legend.text = ggplot2::element_text(size = 10.5, colour = ui$ink),
+      legend.key.size = grid::unit(0.42, "cm"), legend.spacing.x = grid::unit(0.35, "cm"),
+      panel.spacing = grid::unit(0.5, "lines"),
+      plot.margin = ggplot2::margin(12, 14, 8, 14)
+    )
+}
+
 perf_im_ui <- function() {
   css <- "
 .pim-wrap { padding: 4px 2px 10px 2px; }
@@ -1514,19 +1599,30 @@ perf_im_ui <- function() {
   shiny::tagList(
     shiny::tags$style(shiny::HTML(css)),
     shiny::div(class = "pim-wrap",
-      shiny::div(class = "pim-head", shiny::uiOutput("perf_im_head")),
-      shiny::uiOutput("perf_im_bar"),
       shiny::div(class = "pim-controls",
-        shiny::actionButton("perf_im_play", "Check", icon = shiny::icon("play"), class = "btn btn-default pim-play"),
+        shiny::div(class = "pim-chips", shiny::radioButtons("perf_im_view", NULL, choices = c("One map" = "single", "All months of the period" = "grid"), inline = TRUE)),
         shiny::div(class = "pim-period", style = "min-width:170px;",
                    shiny::selectInput("perf_im_period", NULL, choices = c("All months" = "all"), width = "190px")),
-        shiny::div(class = "pim-chips", shiny::radioButtons("perf_im_month", NULL, choices = c("..." = "1"), inline = TRUE)),
-        shiny::div(class = "pim-zoom", style = "min-width:190px;",
-                   shiny::selectInput("perf_im_zoom", NULL, choices = "All countries", width = "210px"))
+        shiny::downloadButton("perf_im_download", "Download all maps (PNG)", class = "btn-primary-custom")
       ),
-      plotly::plotlyOutput("perf_im_map", height = "640px"),
-      shiny::div(class = "pim-note",
-                 "Hover a district for its details. Scroll to zoom, drag to pan, double-click to reset. The camera icon saves a picture of the current view.")
+      shiny::conditionalPanel("input.perf_im_view != 'grid'",
+        shiny::div(class = "pim-head", shiny::uiOutput("perf_im_head")),
+        shiny::uiOutput("perf_im_bar"),
+        shiny::div(class = "pim-controls",
+          shiny::actionButton("perf_im_play", "Check", icon = shiny::icon("play"), class = "btn btn-default pim-play"),
+          shiny::div(class = "pim-chips", shiny::radioButtons("perf_im_month", NULL, choices = c("..." = "1"), inline = TRUE)),
+          shiny::div(class = "pim-zoom", style = "min-width:190px;",
+                     shiny::selectInput("perf_im_zoom", NULL, choices = "All countries", width = "210px"))
+        ),
+        plotly::plotlyOutput("perf_im_map", height = "640px"),
+        shiny::div(class = "pim-note",
+                   "Hover a district for its details. Scroll to zoom, drag to pan, double-click to reset. The camera icon saves a picture of the current view.")
+      ),
+      shiny::conditionalPanel("input.perf_im_view == 'grid'",
+        shiny::plotOutput("perf_im_grid", height = "auto"),
+        shiny::div(class = "pim-note",
+                   "One small map per month of the chosen period, ready for a slide. The download button saves this picture (16:9, PNG). Up to 24 months fit on one picture.")
+      )
     )
   )
 }
@@ -1673,6 +1769,37 @@ perf_im_server <- function(input, output, session, res_fn, tab_id = NULL, tab_va
                    modeBarButtonsToRemove = c("select2d", "lasso2d", "toggleSpikelines", "hoverClosestCartesian", "hoverCompareCartesian"),
                    toImageButtonOptions = list(format = "png", filename = "lqas_district_map", scale = 2))
   }, plotly::plotlyOutput, environment(), FALSE)
+
+  # all months of the period as one picture (the same picture is what the download saves)
+  grid_months <- shiny::reactive({
+    p <- prep(); shiny::req(p)
+    p$months[vis()]
+  })
+  grid_plot <- shiny::reactive({
+    res <- res_fn(); shiny::req(res)
+    perf_im_grid_plot(res, grid_months())
+  })
+  output$perf_im_grid <- shiny::renderPlot({
+    shiny::req(identical(input$perf_im_view, "grid"))
+    pl <- tryCatch(grid_plot(), error = function(e) e)
+    shiny::validate(shiny::need(!inherits(pl, "error"), if (inherits(pl, "error")) conditionMessage(pl) else ""))
+    pl
+  }, height = function() {
+    w <- session$clientData$output_perf_im_grid_width
+    if (is.null(w) || !is.finite(w) || w < 300) w <- 1000
+    round(w * 9 / 16)
+  }, res = 96)
+  output$perf_im_download <- shiny::downloadHandler(
+    filename = function() {
+      m <- tryCatch(grid_months(), error = function(e) NULL)
+      per <- if (length(m)) paste0(format(min(m), "%Y%m"), "_", format(max(m), "%Y%m")) else format(Sys.Date(), "%Y%m%d")
+      paste0("LQAS_district_maps_", per, ".png")
+    },
+    content = function(file) {
+      pl <- grid_plot()
+      ggplot2::ggsave(file, pl, width = 13.333, height = 7.5, dpi = 200, bg = "white")
+    }
+  )
 
   # month change: only the colours and texts are swapped, so the zoom the user chose is kept
   shiny::observe({
