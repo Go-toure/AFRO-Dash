@@ -1486,7 +1486,8 @@ perf_im_prepare <- function(res) {
   list(
     bands = bands, cols = cols, months = months, labels = format(months, "%b %Y"),
     dist_xy = dist_xy, cty_x = cty_x, cty_y = cty_y, ln = ln, month_data = month_data,
-    view = iv$view, country_bb = cb, countries = sort(names(cb))
+    view = iv$view, country_bb = cb, countries = sort(names(cb)),
+    country_months = unique(rows[, c("ADM0_NAME", "month")])
   )
 }
 
@@ -1605,6 +1606,7 @@ perf_im_ui <- function() {
                    shiny::selectInput("perf_im_period", NULL, choices = c("All months" = "all"), width = "190px")),
         shiny::downloadButton("perf_im_download", "Download all maps (PNG)", class = "btn-primary-custom")
       ),
+      shiny::uiOutput("perf_im_nodata"),
       shiny::conditionalPanel("input.perf_im_view != 'grid'",
         shiny::div(class = "pim-head", shiny::uiOutput("perf_im_head")),
         shiny::uiOutput("perf_im_bar"),
@@ -1769,6 +1771,20 @@ perf_im_server <- function(input, output, session, res_fn, tab_id = NULL, tab_va
                    modeBarButtonsToRemove = c("select2d", "lasso2d", "toggleSpikelines", "hoverClosestCartesian", "hoverCompareCartesian"),
                    toImageButtonOptions = list(format = "png", filename = "lqas_district_map", scale = 2))
   }, plotly::plotlyOutput, environment(), FALSE)
+
+  # countries that have results in the data but none in the chosen period are drawn in grey: say so
+  output$perf_im_nodata <- shiny::renderUI({
+    p <- prep(); shiny::req(p)
+    cm <- p$country_months
+    if (is.null(cm) || !nrow(cm)) return(NULL)
+    in_period <- unique(cm$ADM0_NAME[cm$month %in% p$months[vis()]])
+    miss <- sort(setdiff(unique(cm$ADM0_NAME), in_period))
+    if (!length(miss)) return(NULL)
+    nm <- tools::toTitleCase(tolower(miss))
+    shiny::div(class = "pim-note", style = "margin:2px 0 6px 0;",
+               paste0("No results in this period (shown in grey): ", paste(nm, collapse = ", "),
+                      ". They have results in earlier months: choose All months or a year to see them."))
+  })
 
   # all months of the period as one picture (the same picture is what the download saves)
   grid_months <- shiny::reactive({
