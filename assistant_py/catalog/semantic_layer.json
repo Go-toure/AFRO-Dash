@@ -197,6 +197,71 @@
      "name": "rounds_list",
      "definition": "one row per round",
      "formula": ""
+    },
+    {
+     "name": "measles_doses",
+     "definition": "measles vaccine given together with the polio campaigns, all rounds summed, over the district-rounds where it was delivered (the Measles cards of At a Glance)",
+     "formula": "sum(NbrVacMeasles) where NbrVacMeasles > 0"
+    },
+    {
+     "name": "measles_children_vaccinated",
+     "definition": "children given measles vaccine with the campaigns, as the At a Glance tile: for each country the month with the most vaccinations, summed over countries (an estimate of distinct children)",
+     "formula": "sum over countries of max over months of sum(NbrVacMeasles)"
+    },
+    {
+     "name": "measles_campaigns",
+     "definition": "polio campaigns (country + response) that delivered measles vaccine in at least one district-round",
+     "formula": "distinct (Country, Response) where NbrVacMeasles > 0"
+    },
+    {
+     "name": "measles_rounds",
+     "definition": "campaign rounds (country + response + round) that delivered measles vaccine",
+     "formula": "distinct (Country, Response, Round_Add) where NbrVacMeasles > 0"
+    },
+    {
+     "name": "measles_districts",
+     "definition": "districts reached with measles vaccine in any round",
+     "formula": "distinct (Country, Province, District) where NbrVacMeasles > 0"
+    },
+    {
+     "name": "ipv_doses",
+     "definition": "IPV (inactivated polio vaccine) given together with the polio campaigns, all rounds summed, over the district-rounds where it was delivered (the IPV cards of At a Glance)",
+     "formula": "sum(TotalNbrVaccIPV) where TotalNbrVaccIPV > 0"
+    },
+    {
+     "name": "ipv_children_vaccinated",
+     "definition": "children given IPV (inactivated polio vaccine) with the campaigns, as the At a Glance tile: for each country the month with the most vaccinations, summed over countries (an estimate of distinct children)",
+     "formula": "sum over countries of max over months of sum(TotalNbrVaccIPV)"
+    },
+    {
+     "name": "ipv_campaigns",
+     "definition": "polio campaigns (country + response) that delivered IPV (inactivated polio vaccine) in at least one district-round",
+     "formula": "distinct (Country, Response) where TotalNbrVaccIPV > 0"
+    },
+    {
+     "name": "ipv_rounds",
+     "definition": "campaign rounds (country + response + round) that delivered IPV (inactivated polio vaccine)",
+     "formula": "distinct (Country, Response, Round_Add) where TotalNbrVaccIPV > 0"
+    },
+    {
+     "name": "ipv_districts",
+     "definition": "districts reached with IPV (inactivated polio vaccine) in any round",
+     "formula": "distinct (Country, Province, District) where TotalNbrVaccIPV > 0"
+    },
+    {
+     "name": "vitamin_a_doses",
+     "definition": "vitamin A given together with the polio campaigns, all rounds summed (the Other interventions cards of At a Glance)",
+     "formula": "sum(NbrVacVitA) where NbrVacVitA > 0"
+    },
+    {
+     "name": "sth_doses",
+     "definition": "deworming (soil-transmitted helminths, STH) treatments given together with the polio campaigns, all rounds summed (the Other interventions cards of At a Glance)",
+     "formula": "sum(NbrVacDeparasit) where NbrVacDeparasit > 0"
+    },
+    {
+     "name": "yellow_fever_doses",
+     "definition": "yellow fever vaccine given together with the polio campaigns, all rounds summed (the Other interventions cards of At a Glance)",
+     "formula": "sum(NbrVacYF) where NbrVacYF > 0"
     }
    ],
    "caveats": [

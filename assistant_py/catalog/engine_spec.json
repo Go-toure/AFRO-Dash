@@ -389,6 +389,97 @@
      "formula": "group by (Country, Response, Round_Add)",
      "expr": "(lambda d: d.assign(_k=d.geo_code.fillna(d.Country.astype(str)+'|'+d.Province.astype(str)+'|'+d.District.astype(str)), _ok=d.TotalNbrVaccPolio.notna()).assign(_kk=lambda x: x._k.where(x._ok)).groupby(['Country','Response','Round_Add']).agg(first_date=('.date','min'), last_date=('.date','max'), vaccine=('Vaccine_type', lambda s: ' + '.join(sorted(set(s.astype(str))))), districts=('_kk','nunique'), records=('_k','size')).reset_index().assign(first_date=lambda x: x.first_date.dt.strftime('%Y-%m-%d'), last_date=lambda x: x.last_date.dt.strftime('%Y-%m-%d')).rename(columns={'Round_Add':'Round','first_date':'First date','last_date':'Last date','vaccine':'Vaccine type','districts':'Districts that reported data','records':'Records'}).sort_values(['First date','Country','Response','Round']))(df[df.Vaccine_type!='MR'])",
      "kind": "table"
+    },
+    "measles_doses": {
+     "unit": "doses (vaccinations)",
+     "def": "measles vaccine given together with the polio campaigns, all rounds summed, over the district-rounds where it was delivered (the Measles cards of At a Glance)",
+     "formula": "sum(NbrVacMeasles) where NbrVacMeasles > 0",
+     "expr": "df[pd.to_numeric(df.NbrVacMeasles, errors='coerce').fillna(0)>0].assign(_v=lambda d: pd.to_numeric(d.NbrVacMeasles, errors='coerce'))._v.sum()",
+     "kind": "scalar"
+    },
+    "measles_children_vaccinated": {
+     "unit": "children",
+     "def": "children given measles vaccine with the campaigns, as the At a Glance tile: for each country the month with the most vaccinations, summed over countries (an estimate of distinct children)",
+     "formula": "sum over countries of max over months of sum(NbrVacMeasles)",
+     "expr": "df[pd.to_numeric(df.NbrVacMeasles, errors='coerce').fillna(0)>0].assign(_v=lambda d: pd.to_numeric(d.NbrVacMeasles, errors='coerce')).dropna(subset=['.date']).groupby(['Country','.month'])._v.sum().groupby(level=0).max().sum()",
+     "kind": "scalar"
+    },
+    "measles_campaigns": {
+     "unit": "campaigns",
+     "def": "polio campaigns (country + response) that delivered measles vaccine in at least one district-round",
+     "formula": "distinct (Country, Response) where NbrVacMeasles > 0",
+     "expr": "df[pd.to_numeric(df.NbrVacMeasles, errors='coerce').fillna(0)>0].assign(_v=lambda d: pd.to_numeric(d.NbrVacMeasles, errors='coerce')).assign(_k=lambda d: d['Country'].astype(str).str.strip().str.upper()+'|'+d['Response'].astype(str).str.strip().str.upper())._k.nunique()",
+     "kind": "scalar"
+    },
+    "measles_rounds": {
+     "unit": "rounds",
+     "def": "campaign rounds (country + response + round) that delivered measles vaccine",
+     "formula": "distinct (Country, Response, Round_Add) where NbrVacMeasles > 0",
+     "expr": "df[pd.to_numeric(df.NbrVacMeasles, errors='coerce').fillna(0)>0].assign(_v=lambda d: pd.to_numeric(d.NbrVacMeasles, errors='coerce')).assign(_k=lambda d: d['Country'].astype(str).str.strip().str.upper()+'|'+d['Response'].astype(str).str.strip().str.upper()+'|'+d['Round_Add'].astype(str).str.strip().str.upper())._k.nunique()",
+     "kind": "scalar"
+    },
+    "measles_districts": {
+     "unit": "districts",
+     "def": "districts reached with measles vaccine in any round",
+     "formula": "distinct (Country, Province, District) where NbrVacMeasles > 0",
+     "expr": "df[pd.to_numeric(df.NbrVacMeasles, errors='coerce').fillna(0)>0].assign(_v=lambda d: pd.to_numeric(d.NbrVacMeasles, errors='coerce')).assign(_k=lambda d: d['Country'].astype(str).str.strip().str.upper()+'|'+d['Province'].astype(str).str.strip().str.upper()+'|'+d['District'].astype(str).str.strip().str.upper())._k.nunique()",
+     "kind": "scalar"
+    },
+    "ipv_doses": {
+     "unit": "doses (vaccinations)",
+     "def": "IPV (inactivated polio vaccine) given together with the polio campaigns, all rounds summed, over the district-rounds where it was delivered (the IPV cards of At a Glance)",
+     "formula": "sum(TotalNbrVaccIPV) where TotalNbrVaccIPV > 0",
+     "expr": "df[pd.to_numeric(df.TotalNbrVaccIPV, errors='coerce').fillna(0)>0].assign(_v=lambda d: pd.to_numeric(d.TotalNbrVaccIPV, errors='coerce'))._v.sum()",
+     "kind": "scalar"
+    },
+    "ipv_children_vaccinated": {
+     "unit": "children",
+     "def": "children given IPV (inactivated polio vaccine) with the campaigns, as the At a Glance tile: for each country the month with the most vaccinations, summed over countries (an estimate of distinct children)",
+     "formula": "sum over countries of max over months of sum(TotalNbrVaccIPV)",
+     "expr": "df[pd.to_numeric(df.TotalNbrVaccIPV, errors='coerce').fillna(0)>0].assign(_v=lambda d: pd.to_numeric(d.TotalNbrVaccIPV, errors='coerce')).dropna(subset=['.date']).groupby(['Country','.month'])._v.sum().groupby(level=0).max().sum()",
+     "kind": "scalar"
+    },
+    "ipv_campaigns": {
+     "unit": "campaigns",
+     "def": "polio campaigns (country + response) that delivered IPV (inactivated polio vaccine) in at least one district-round",
+     "formula": "distinct (Country, Response) where TotalNbrVaccIPV > 0",
+     "expr": "df[pd.to_numeric(df.TotalNbrVaccIPV, errors='coerce').fillna(0)>0].assign(_v=lambda d: pd.to_numeric(d.TotalNbrVaccIPV, errors='coerce')).assign(_k=lambda d: d['Country'].astype(str).str.strip().str.upper()+'|'+d['Response'].astype(str).str.strip().str.upper())._k.nunique()",
+     "kind": "scalar"
+    },
+    "ipv_rounds": {
+     "unit": "rounds",
+     "def": "campaign rounds (country + response + round) that delivered IPV (inactivated polio vaccine)",
+     "formula": "distinct (Country, Response, Round_Add) where TotalNbrVaccIPV > 0",
+     "expr": "df[pd.to_numeric(df.TotalNbrVaccIPV, errors='coerce').fillna(0)>0].assign(_v=lambda d: pd.to_numeric(d.TotalNbrVaccIPV, errors='coerce')).assign(_k=lambda d: d['Country'].astype(str).str.strip().str.upper()+'|'+d['Response'].astype(str).str.strip().str.upper()+'|'+d['Round_Add'].astype(str).str.strip().str.upper())._k.nunique()",
+     "kind": "scalar"
+    },
+    "ipv_districts": {
+     "unit": "districts",
+     "def": "districts reached with IPV (inactivated polio vaccine) in any round",
+     "formula": "distinct (Country, Province, District) where TotalNbrVaccIPV > 0",
+     "expr": "df[pd.to_numeric(df.TotalNbrVaccIPV, errors='coerce').fillna(0)>0].assign(_v=lambda d: pd.to_numeric(d.TotalNbrVaccIPV, errors='coerce')).assign(_k=lambda d: d['Country'].astype(str).str.strip().str.upper()+'|'+d['Province'].astype(str).str.strip().str.upper()+'|'+d['District'].astype(str).str.strip().str.upper())._k.nunique()",
+     "kind": "scalar"
+    },
+    "vitamin_a_doses": {
+     "unit": "doses",
+     "def": "vitamin A given together with the polio campaigns, all rounds summed (the Other interventions cards of At a Glance)",
+     "formula": "sum(NbrVacVitA) where NbrVacVitA > 0",
+     "expr": "df[pd.to_numeric(df.NbrVacVitA, errors='coerce').fillna(0)>0].assign(_v=lambda d: pd.to_numeric(d.NbrVacVitA, errors='coerce'))._v.sum()",
+     "kind": "scalar"
+    },
+    "sth_doses": {
+     "unit": "doses",
+     "def": "deworming (soil-transmitted helminths, STH) treatments given together with the polio campaigns, all rounds summed (the Other interventions cards of At a Glance)",
+     "formula": "sum(NbrVacDeparasit) where NbrVacDeparasit > 0",
+     "expr": "df[pd.to_numeric(df.NbrVacDeparasit, errors='coerce').fillna(0)>0].assign(_v=lambda d: pd.to_numeric(d.NbrVacDeparasit, errors='coerce'))._v.sum()",
+     "kind": "scalar"
+    },
+    "yellow_fever_doses": {
+     "unit": "doses",
+     "def": "yellow fever vaccine given together with the polio campaigns, all rounds summed (the Other interventions cards of At a Glance)",
+     "formula": "sum(NbrVacYF) where NbrVacYF > 0",
+     "expr": "df[pd.to_numeric(df.NbrVacYF, errors='coerce').fillna(0)>0].assign(_v=lambda d: pd.to_numeric(d.NbrVacYF, errors='coerce'))._v.sum()",
+     "kind": "scalar"
     }
    },
    "warnings": [
@@ -484,6 +575,34 @@
      ],
      "count": "int((pd.to_numeric(df.Response.str.extract(r'-(20[0-9][0-9])')[0], errors='coerce') > df['.date'].dt.year).sum())",
      "text": "{n} record(s) in this selection are dated in an EARLIER year than the year in their campaign code, which a typing error in the year can cause: the same district may also appear with the correct date and the same figure. Say so and give the response and round; never present these as activity of that earlier year without checking the data."
+    },
+    {
+     "metrics": [
+      "measles_doses",
+      "measles_children_vaccinated",
+      "measles_campaigns",
+      "measles_rounds",
+      "measles_districts",
+      "ipv_doses",
+      "ipv_children_vaccinated",
+      "ipv_campaigns",
+      "ipv_rounds",
+      "ipv_districts",
+      "vitamin_a_doses",
+      "sth_doses",
+      "yellow_fever_doses"
+     ],
+     "text": "Counts only the district-rounds where this intervention was delivered together with the polio campaign. Measles and IPV are subsets of the polio figures, never to be added to them, and a campaign without that intervention is not a zero: it simply does not appear."
+    },
+    {
+     "metrics": [
+      "ipv_doses",
+      "ipv_children_vaccinated",
+      "ipv_campaigns",
+      "ipv_rounds",
+      "ipv_districts"
+     ],
+     "text": "IPV = campaigns where IPV was implemented: IPV doses are recorded in TotalNbrVaccIPV (so far Nigeria and Angola). It is not IPV-only campaigns. The vaccine filter 'ipv' keeps every record whose vaccine label contains IPV (for example nOPV2_bOPV_IPV), which is not the same set as the records that carry IPV doses."
     }
    ],
    "sources": [

@@ -27,7 +27,8 @@ DEPLOYED = os.path.exists(os.path.join(HERE, "catalog_engine.py"))      # True i
 DASH = ROOT if DEPLOYED else os.path.join(ROOT, "AFRO-Dash")           # where the dashboard's own input files are
 DATA_ROOT = os.environ.get("SIA_DATA_ROOT") or (None if DEPLOYED else ROOT)  # where the other data repositories are (never guessed when deployed)
 ADMIN_COLS = ["Ctry_Code", "Country", "Province", "District", "Year", "SIA_date", "SIAMTH", "Round_Add", "Response", "Vaccine_type", "PopPolio",
-              "TotalNbrVaccPolio", "CVPolio", "Tot_Vacc_nOPV2", "Total_Vacc_bOPV", "AFRO_block", "geo_code", "Total_Nbr_0doseVaccPolio_0_59M", "Total_Nbr_1dose_Plus_vaccPolio_0_59M"]
+              "TotalNbrVaccPolio", "CVPolio", "Tot_Vacc_nOPV2", "Total_Vacc_bOPV", "AFRO_block", "geo_code", "Total_Nbr_0doseVaccPolio_0_59M", "Total_Nbr_1dose_Plus_vaccPolio_0_59M",
+              "NbrVacMeasles", "TotalNbrVaccIPV", "NbrVacVitA", "NbrVacDeparasit", "NbrVacYF"]   # measles, IPV and other interventions given with the campaigns (At a Glance)
 
 
 def fill_total_from_age_groups(df):
@@ -125,7 +126,7 @@ class Engine:
             from settlement_tools import load_settlements
             df = load_settlements(os.path.dirname(p))
         elif kind == "admin":
-            cache = os.path.join(self.here, "state", "admin_subset_v2.pkl")
+            cache = os.path.join(self.here, "state", "admin_subset_v3.pkl")
             if os.path.exists(cache) and os.path.getmtime(cache) > os.path.getmtime(p):
                 df = pd.read_pickle(cache)
             else:
@@ -203,7 +204,11 @@ class Engine:
                 df = df[df[col].isin(nv)]
             else:
                 want = {self._norm(x) for x in vals}
-                df = df[df[col].astype(str).str.strip().str.lower().isin(want)]
+                ser = df[col].astype(str).str.strip().str.lower()
+                if k == "vaccine" and "ipv" in want:   # 'ipv' = every record whose vaccine label contains IPV (campaigns where IPV was implemented, as At a Glance)
+                    df = df[ser.isin(want - {"ipv"}) | ser.str.contains("ipv", regex=False)]
+                else:
+                    df = df[ser.isin(want)]
             applied[k] = v
         if months:
             ms = months if isinstance(months, (list, tuple)) else [months]
