@@ -638,12 +638,16 @@ snap_server <- function(id, blocks = NULL, files = SNAP_FILES) {
       r$cv_n <- length(cv); r$cv_95 <- sum(cv >= 0.95); r$cv_p <- if (length(cv)) r$cv_95 / length(cv) else NA_real_
       # campaign classification by vaccine family
       cl <- split(a$fam, a$ckey)
+      # campaigns that gave IPV together with nOPV2 + bOPV (label nOPV2_bOPV_IPV): their own group, so the groups still add up
+      has_ipv <- vapply(split(a$vt, a$ckey), function(v) any(v == "ipv"), logical(1))
       cls <- vapply(cl, function(f) {
         n <- any(f %in% c("nopv", "both")); b <- any(f %in% c("bopv", "both"))
         m <- any(f == "mopv")
         if (n && b) "both" else if (n) "nopv" else if (b) "bopv" else if (m) "mopv" else "other"
       }, character(1))
-      r$mix <- c(nopv = sum(cls == "nopv"), bopv = sum(cls == "bopv"), both = sum(cls == "both"), mopv = sum(cls == "mopv"), other = sum(cls == "other"))
+      cls[names(cls)[has_ipv[names(cls)] %in% TRUE]] <- "ipv"
+      r$mix <- c(nopv = sum(cls == "nopv"), bopv = sum(cls == "bopv"), both = sum(cls == "both"), ipv = sum(cls == "ipv"),
+                 mopv = sum(cls == "mopv"), other = sum(cls == "other"))
       r$dmax <- suppressWarnings(max(a$date, na.rm = TRUE))
       r
     }
@@ -761,10 +765,10 @@ snap_server <- function(id, blocks = NULL, files = SNAP_FILES) {
       r <- adm_metrics()
       if (!length(r)) return(shiny::div(class = "alert alert-warning",
         paste0("No administrative data for this selection (", vacc_label(), ", ", SNAP_CTYPE[[sel_ctype()]], ").")))
-      mix <- r$mix; tot <- sum(mix[c("nopv", "bopv", "both")])
+      mix <- r$mix; tot <- sum(mix[c("nopv", "bopv", "both", "ipv")])
       pc <- function(x) if (tot > 0) x / tot else NA_real_
-      cols <- c(nopv = "#0072B2", bopv = "#D55E00", both = "#009E73")
-      lab <- c(nopv = "nOPV only", bopv = "bOPV only", both = "nOPV + bOPV co-administration")
+      cols <- c(nopv = "#0072B2", bopv = "#D55E00", both = "#009E73", ipv = "#CC79A7")
+      lab <- c(nopv = "nOPV only", bopv = "bOPV only", both = "nOPV + bOPV co-administration", ipv = "nOPV + bOPV + IPV")
       stack <- shiny::div(class = "snap-stack", lapply(names(cols), function(k)
         shiny::div(class = "snap-seg", style = sprintf("width:%.2f%%;background:%s;--c:%s;", if (tot > 0) 100 * mix[[k]] / tot else 0, cols[[k]], cols[[k]]),
                    title = paste0(lab[[k]], ": ", mix[[k]]))))
@@ -803,7 +807,7 @@ snap_server <- function(id, blocks = NULL, files = SNAP_FILES) {
                     "bullseye", "#E69F00", meter = r$cv_p)),
         shiny::div(class = "snap-split snap-split-1",
           if (SNAP_SHOW_VTABLE) vtab,
-          if (!only) shiny::div(class = "snap-panel", shiny::tags$h4("Campaigns by vaccine (nOPV only / bOPV only / co-administration)"), stack, legend,
+          if (!only) shiny::div(class = "snap-panel", shiny::tags$h4("Campaigns by vaccine (nOPV only / bOPV only / co-administration / with IPV)"), stack, legend,
                      if (!is.null(other_txt)) shiny::div(class = "snap-note", other_txt))
         )
       )
@@ -899,6 +903,7 @@ snap_server <- function(id, blocks = NULL, files = SNAP_FILES) {
         f("Campaign delivery - polio", "Campaigns - nOPV only", unname(a$mix["nopv"])),
         f("Campaign delivery - polio", "Campaigns - bOPV only", unname(a$mix["bopv"])),
         f("Campaign delivery - polio", "Campaigns - nOPV + bOPV", unname(a$mix["both"])),
+        f("Campaign delivery - polio", "Campaigns - nOPV + bOPV + IPV", unname(a$mix["ipv"])),
         f("Campaign delivery - measles", "Doses administered", mt$doses), f("Campaign delivery - measles", "Children vaccinated", mt$children, "largest monthly total per country, summed"),
         f("Campaign delivery - measles", "Campaigns implemented", mt$campaigns), f("Campaign delivery - measles", "Rounds implemented", mt$rounds),
         f("Campaign delivery - measles", "Districts reached", mt$districts), f("Campaign delivery - measles", "Share of district-rounds >= 95%", round(100 * mt$cv_p, 1), "percent"),
