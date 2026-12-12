@@ -827,7 +827,18 @@ district_lqas_performance <- function(data,
       shapes = district_layer[district_layer$.fid %in% unique(rows$.fid), c(".fid", "ADM0_NAME", "ADM1_NAME", "ADM2_NAME")],
       countries = country_layer[, "ADM0_NAME"],
       view = if (!is.null(view_bb)) view_bb else sf::st_bbox(country_layer),
-      block = if (!is.null(block_selection) && length(block_selection) == 1) as.character(block_selection) else NULL
+      block = if (!is.null(block_selection) && length(block_selection) == 1) as.character(block_selection) else NULL,
+      # the rest of Africa (non-AFRO countries such as Egypt, Libya, Sudan, Somalia, Morocco...) and Western Sahara, drawn as context
+      others = tryCatch({
+        if (is.null(Africa)) NULL else {
+          o <- Africa[!(Africa$ADM0_NAME %in% map_countries) & toupper(Africa$ADM0_NAME) != "WESTERN SAHARA", "ADM0_NAME"]
+          if (nrow(o)) o else NULL
+        }
+      }, error = function(e) NULL),
+      disputed = tryCatch({
+        w <- all_countries[toupper(all_countries$ADM0_NAME) == "WESTERN SAHARA", "ADM0_NAME"]
+        if (nrow(w)) w else NULL
+      }, error = function(e) NULL)
     )
   }, error = function(e) NULL)
 
@@ -1445,6 +1456,14 @@ perf_im_prepare <- function(res) {
   cty_xy <- perf_im_xy(cg)
   cty_x <- unlist(lapply(cty_xy, `[[`, "x")); cty_y <- unlist(lapply(cty_xy, `[[`, "y"))
   ln  <- perf_im_lines(cg)
+  ctx_xy <- function(layer) {
+    if (is.null(layer) || !nrow(layer)) return(NULL)
+    gg <- sf::st_geometry(layer)
+    gg <- tryCatch(suppressWarnings(sf::st_simplify(gg, preserveTopology = TRUE, dTolerance = 0.02)), error = function(e) gg)
+    xy <- perf_im_xy(sf::st_make_valid(gg))
+    list(x = unlist(lapply(xy, `[[`, "x")), y = unlist(lapply(xy, `[[`, "y")))
+  }
+  oth <- ctx_xy(iv$others); wsh <- ctx_xy(iv$disputed)
 
   # one row per district and month in the hover; result of every month as a short history
   rows$key <- paste(rows$.fid, format(rows$month))
@@ -1496,7 +1515,7 @@ perf_im_prepare <- function(res) {
   })
   list(
     bands = bands, cols = cols, months = months, labels = format(months, "%b %Y"),
-    dist_xy = dist_xy, cty_x = cty_x, cty_y = cty_y, ln = ln, month_data = month_data,
+    dist_xy = dist_xy, cty_x = cty_x, cty_y = cty_y, ln = ln, oth = oth, wsh = wsh, month_data = month_data,
     view = iv$view, country_bb = cb, countries = sort(names(cb))
   )
 }
@@ -1558,7 +1577,11 @@ perf_im_grid_plot <- function(res, months_sel, max_months = 24L) {
   per <- if (n > 1) paste0(format(min(months), "%b %Y"), " to ", format(max(months), "%b %Y")) else format(months, "%b %Y")
   strip_sz <- if (n > 12) 8.5 else if (n > 6) 10 else 11.5
 
+  extra <- list()
+  if (!is.null(iv$others)) extra <- c(extra, list(ggplot2::geom_sf(data = iv$others, fill = ui$africa, colour = "#B9C2C8", linewidth = 0.2)[[1]]))
+  if (!is.null(iv$disputed)) extra <- c(extra, list(ggplot2::geom_sf(data = iv$disputed, fill = "grey30", colour = "grey35", linewidth = 0.2)[[1]]))
   ggplot2::ggplot() +
+    extra +
     ggplot2::geom_sf(data = cty, fill = ui$land, colour = "#FFFFFF", linewidth = 0.25) +
     ggplot2::geom_sf(data = pd, ggplot2::aes(fill = performance), colour = "#FFFFFF", linewidth = 0.04) +
     ggplot2::geom_sf(data = cty, fill = NA, colour = ui$outline, linewidth = 0.2) +
@@ -1769,6 +1792,10 @@ perf_im_server <- function(input, output, session, res_fn, tab_id = NULL, tab_va
     }
     tr[[n + 2L]] <- list(type = "scatter", mode = "lines", x = p$ln$x, y = p$ln$y, line = list(color = "#5A6B74", width = 0.9),
                          hoverinfo = "skip", showlegend = FALSE, name = "borders")
+    if (!is.null(p$oth)) tr[[length(tr) + 1L]] <- list(type = "scatter", mode = "lines", x = p$oth$x, y = p$oth$y, fill = "toself", fillcolor = "#EEF1F4",
+                    line = list(color = "#B9C2C8", width = 0.6), hoverinfo = "skip", showlegend = FALSE, name = "other countries")
+    if (!is.null(p$wsh)) tr[[length(tr) + 1L]] <- list(type = "scatter", mode = "lines", x = p$wsh$x, y = p$wsh$y, fill = "toself", fillcolor = "#4D4D4D",
+                    line = list(color = "#595959", width = 0.6), hoverinfo = "skip", showlegend = FALSE, name = "Western Sahara")
     w <- plotly::plot_ly()
     w <- plotly::plotly_build(w)
     w$x$data <- tr
