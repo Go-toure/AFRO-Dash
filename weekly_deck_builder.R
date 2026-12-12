@@ -352,15 +352,25 @@ wkd_assemble <- function(figs, out_file, template = WKD_TEMPLATE, box = WKD_BOX,
 
 # ---- 4. everything in one call (used by the button) ----------------------------------------------------------------------
 # progress(msg, fraction) is called as the work goes on. Returns list(file, built, total, failures, fresh, notes, built_at, months).
-wkd_build <- function(out_file = tempfile(fileext = ".pptx"), months = WKD_MONTHS, reload = TRUE, progress = function(msg, frac) NULL, block = NULL, countries = NULL, template = WKD_TEMPLATE, editable = FALSE) {
+wkd_build <- function(out_file = tempfile(fileext = ".pptx"), months = WKD_MONTHS, reload = TRUE, progress = function(msg, frac) NULL, block = NULL, countries = NULL, template = WKD_TEMPLATE, editable = FALSE, both = FALSE) {
+  # both = TRUE: the charts are drawn once and put in TWO decks, the picture deck (out_file) and the editable deck (same name + _editable); editable = TRUE alone builds only the editable one
+  want_both <- isTRUE(both); both <- want_both && wkd_vector_available()
+  both_note <- if (want_both && !both) "The editable deck was not built: it needs the R packages rvg and cowplot, which are not installed here. The picture deck is complete." else character(0)
   if (!wkd_available()) stop("the weekly deck cannot be built here: the template (", WKD_TEMPLATE, "), officer or the slide figures (slides_modern.R) are missing")
   progress("Reading the latest data files", 0)
   rl <- if (isTRUE(reload)) wkd_reload() else list(dat = get("dat"), scope = get0("scope"),
                                                     admin_data = get0("admin_data"), files = list(), notes = character(0))
-  fg <- wkd_figures(rl, months = months, progress = function(msg, frac) progress(msg, 0.05 + 0.85 * frac), block = block, countries = countries, editable = editable)
+  fg <- wkd_figures(rl, months = months, progress = function(msg, frac) progress(msg, 0.05 + 0.85 * frac), block = block, countries = countries, editable = editable || both)
   progress("Putting the slides in the deck", 0.92)
-  asm <- wkd_assemble(fg$figs, out_file, template = template, editable = editable, months = months)
+  asm <- wkd_assemble(fg$figs, out_file, template = template, editable = editable && !both, months = months)
+  file_edit <- NULL; asm_e <- NULL
+  if (both) {
+    progress("Putting the editable slides in the second deck", 0.96)
+    fe <- sub("\\.pptx$", "_editable.pptx", out_file)
+    asm_e <- tryCatch(wkd_assemble(fg$figs, fe, template = template, editable = TRUE, months = months), error = function(e) list(editable = FALSE, notes = paste("The editable deck could not be built:", conditionMessage(e))))
+    if (isTRUE(asm_e$editable) && file.exists(fe)) file_edit <- fe
+  }
   progress("Ready", 1)
   list(file = out_file, built = sum(!vapply(fg$figs, is.null, logical(1))), total = length(fg$figs), failures = fg$failures,
-       fresh = wkd_freshness(rl), notes = c(rl$notes, fg$notes, asm$notes), editable = asm$editable, built_at = Sys.time(), months = months)
+       fresh = wkd_freshness(rl), notes = c(rl$notes, fg$notes, asm$notes, if (!is.null(asm_e)) asm_e$notes, both_note), editable = asm$editable, file_edit = file_edit, built_at = Sys.time(), months = months)
 }

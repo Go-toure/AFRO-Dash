@@ -7457,7 +7457,7 @@ ui_for_block <- function() dashboardPage(
                   tags$p(class = "text-muted", "One click reads the latest data files, redraws every slide and prepares the PowerPoint, which has the layout of the SIA weekly update. It takes a minute or two. The slide settings below do not apply to this deck.")
                 ),
                 column(5,
-                  checkboxInput("weekly_editable", "Editable shapes instead of pictures (text, bars, legends and axes are shapes; the LQAS cards are single editable cards; each map is its own picture, so it can be moved, resized or replaced)", value = FALSE),
+                  tags$p(class = "text-muted", style = "margin-bottom:8px;", "One click builds two PowerPoint files from the same slides: a picture version (every chart is one picture, exactly as in the dashboard) and an editable version (text, bars, legends and axes are PowerPoint shapes and the LQAS cards are single editable cards; each map stays one picture that can be moved, resized or replaced)."),
                   actionButton("weekly_build", "Refresh data and build the weekly deck",
                                icon = icon("sync"), class = "btn-primary-custom",
                                style = "width:100%; font-weight:bold;"),
@@ -15102,7 +15102,7 @@ server <- function(input, output, session) {
     res <- NULL
     withProgress(message = "Weekly technical meeting deck", value = 0, {
       res <- tryCatch(
-        wkd_build(out_file = file.path(tempdir(), paste0("weekly_deck_", format(Sys.time(), "%H%M%S"), ".pptx")), editable = isTRUE(input$weekly_editable),
+        wkd_build(out_file = file.path(tempdir(), paste0("weekly_deck_", format(Sys.time(), "%H%M%S"), ".pptx")), both = TRUE,
                   progress = function(msg, frac) setProgress(value = min(max(frac, 0), 1), detail = msg)),
         error = function(e) list(error = conditionMessage(e)))
     })
@@ -15127,7 +15127,11 @@ server <- function(input, output, session) {
     tagList(
       div(class = if (r$built == r$total) "alert alert-success sl-status" else "alert alert-warning sl-status",
           sprintf("Built %d of %d slides on %s.", r$built, r$total, format(r$built_at, "%d %b %Y at %H:%M"))),
-      downloadButton("weekly_download", "Download the weekly deck (.pptx)", class = "btn-primary-custom", style = "width:100%;"),
+      div(style = "display:flex; gap:8px; flex-wrap:wrap; margin-bottom:6px;",
+          downloadButton("weekly_download", "Download pictures (.pptx)", class = "btn-primary-custom", style = "flex:1; min-width:210px;"),
+          if (!is.null(r$file_edit) && file.exists(r$file_edit))
+            downloadButton("weekly_download_edit", "Download editable (.pptx)", class = "btn-primary-custom", style = "flex:1; min-width:210px;")
+          else tags$span(class = "text-muted", style = "flex:1; min-width:210px; align-self:center;", "Editable version not available here (needs the R package rvg).")),
       if (length(r$failures)) div(class = "alert alert-warning sl-status", tags$strong("Not built:"), tags$ul(lapply(r$failures, tags$li))),
       if (length(r$notes)) div(class = "alert alert-info sl-status", tags$ul(lapply(r$notes, tags$li))),
       div(class = "sl-fresh", tags$strong("Data behind this deck"), fresh_tbl)
@@ -15139,6 +15143,15 @@ server <- function(input, output, session) {
       r <- isolate(weekly_deck_rv())
       req(r, is.null(r$error), file.exists(r$file))
       file.copy(r$file, file, overwrite = TRUE)
+    }
+  )
+
+  output$weekly_download_edit <- downloadHandler(
+    filename = function() paste0("SIA_weekly_update_", format(Sys.Date(), "%d%m%Y"), "_editable.pptx"),
+    content = function(file) {
+      r <- isolate(weekly_deck_rv())
+      req(r, is.null(r$error), !is.null(r$file_edit), file.exists(r$file_edit))
+      file.copy(r$file_edit, file, overwrite = TRUE)
     }
   )
 
