@@ -10385,6 +10385,7 @@ server <- function(input, output, session) {
   # ============================================================
   
   district_perf_analysis <- reactiveVal(NULL)
+  perf_last_args <- reactiveVal(NULL)   # settings of the last District Performance run (the Interactive Map reuses them for all months)
   district_perf_running  <- reactiveVal(FALSE)
   
   last_perf_block     <- reactiveVal("All")
@@ -10723,8 +10724,7 @@ server <- function(input, output, session) {
       district_perf_analysis(NULL)
       force_gc()
       
-      result <- tryCatch(
-        district_lqas_performance(
+      perf_args <- list(
           data = dat,
           
           block_selection = if (!identical(current_perf_block, "All")) {
@@ -10757,7 +10757,10 @@ server <- function(input, output, session) {
           all_provinces = all_provinces,
           all_districts = all_districts,
           ambiguous_district_pairs = AMBIGUOUS_DISTRICT_PAIRS
-        ),
+      )
+
+      result <- tryCatch(
+        do.call(district_lqas_performance, perf_args),
 
         error = function(e) {
           showNotification(
@@ -10772,6 +10775,7 @@ server <- function(input, output, session) {
       if (is.null(result)) return()
       
       district_perf_analysis(result)
+      perf_last_args(perf_args)
       force_gc()
       
     }, "District Performance Analysis")
@@ -10827,7 +10831,23 @@ server <- function(input, output, session) {
     district_perf_analysis()$multiplot
   })
   # Interactive map of the same results (defined in district_performance_optimized.R); prepared only when its tab is opened
-  perf_im_server(input, output, session, district_perf_analysis, tab_id = "perf_tabs", tab_value = "perf_interactive")
+  # Interactive Map: same settings as the last run, but over every month in the data (the period is chosen on the map itself)
+  perf_full_res <- reactive({
+    req(identical(input$perf_tabs, "perf_interactive"))
+    fa <- perf_last_args()
+    req(fa)
+    for (nm in c("x_months", "year_selection", "year_filter", "month_filter", "last_data_months")) fa[nm] <- list(NULL)
+    withProgress(message = "Preparing the interactive map", value = 0.4, {
+      tryCatch(
+        do.call(district_lqas_performance, fa),
+        error = function(e) {
+          showNotification(paste0("Interactive Map failed: ", e$message), type = "error", duration = 12)
+          NULL
+        }
+      )
+    })
+  })
+  perf_im_server(input, output, session, perf_full_res, tab_id = "perf_tabs", tab_value = "perf_interactive")
   
   # ---- Stacked bars: share of results by band; country -> province -> district follows the selection of the analysis ----
   perf_stack_plot <- reactive({

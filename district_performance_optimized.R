@@ -1389,7 +1389,7 @@ perf_im_hover <- function(d_month, hist_txt, labels_cols) {
   pct <- if (smp > 0) paste0(round(100 * vac / smp), "%") else "n/a"
   perf <- as.character(last$performance)
   head <- paste0("<b>", last$ADM2_NAME, "</b><br><span style='color:#6B7A82'>", last$ADM1_NAME, ", ", last$ADM0_NAME, "</span>")
-  res_line <- paste0("<br><span style='color:", labels_cols[[perf]], "'>■</span> <b>", toupper(substr(perf, 1, 1)), substr(perf, 2, nchar(perf)),
+  res_line <- paste0("<br><span style='color:", labels_cols[[perf]], "'>\u25A0</span> <b>", toupper(substr(perf, 1, 1)), substr(perf, 2, nchar(perf)),
                      "</b> in ", format(last$month, "%b %Y"))
   nres <- nrow(d_month)
   mixed <- if (nres > 1) paste0("<br><span style='color:#6B7A82'>", nres, " results this month: ",
@@ -1397,7 +1397,7 @@ perf_im_hover <- function(d_month, hist_txt, labels_cols) {
   num <- paste0("<br>Sampled ", format(smp, big.mark = ","), "  |  Vaccinated ", format(vac, big.mark = ","), " (", pct, ")")
   camp <- paste0(c(if (!is.na(last$vaccine) && nzchar(last$vaccine)) last$vaccine, if (!is.na(last$round) && nzchar(as.character(last$round))) as.character(last$round)), collapse = " | ")
   camp <- if (nzchar(camp)) paste0("<br><span style='color:#6B7A82'>", camp, "</span>") else ""
-  hist <- if (!is.null(hist_txt) && !is.na(hist_txt)) paste0("<br><br><i>Result by month</i><br>", hist_txt) else ""
+  hist <- if (!is.null(hist_txt) && !is.na(hist_txt)) paste0("<br><br><i>Result by month (last 12)</i><br>", hist_txt) else ""
   paste0(head, res_line, mixed, num, camp, hist)
 }
 
@@ -1439,13 +1439,23 @@ perf_im_prepare <- function(res) {
   rows <- rows[order(rows$date), , drop = FALSE]
   last_by_month <- rows[!duplicated(rows$key, fromLast = TRUE), , drop = FALSE]
   last_by_month <- last_by_month[order(last_by_month$month), , drop = FALSE]
-  hist_by_fid <- tapply(
-    paste0(format(last_by_month$month, "%b %y"), ": ", last_by_month$performance),
-    last_by_month$.fid,
-    function(v) if (length(v) > 1) paste(v, collapse = "  |  ") else NA_character_
-  )
+  hist_rows <- split(last_by_month[, c("month", "performance")], last_by_month$.fid)
+  # result of the 12 months up to the one shown, 6 per line
+  hist_txt_for <- function(k, m) {
+    h <- hist_rows[[k]]
+    if (is.null(h)) return(NA_character_)
+    h <- utils::tail(h[h$month <= m, , drop = FALSE], 12)
+    if (nrow(h) < 2) return(NA_character_)
+    v <- paste0(format(h$month, "%b %y"), ": ", h$performance)
+    grp <- split(v, ceiling(seq_along(v) / 6))
+    paste(vapply(grp, paste, character(1), collapse = "  |  "), collapse = "<br>")
+  }
 
-  by_month <- lapply(seq_along(months), function(i) {
+  # the colours and texts of a month are made when the month is first shown (a long period has many months)
+  cache <- new.env(parent = emptyenv())
+  month_data <- function(i) {
+    key <- as.character(i)
+    if (!is.null(cache[[key]])) return(cache[[key]])
     m <- months[i]
     d <- rows[rows$month == m, , drop = FALSE]
     fill <- rep("rgba(0,0,0,0)", nrow(shp)); line <- rep("rgba(0,0,0,0)", nrow(shp))
@@ -1457,15 +1467,16 @@ perf_im_prepare <- function(res) {
         if (is.na(j)) next
         dd <- sp[[k]]; dd <- dd[order(dd$date), , drop = FALSE]
         fill[j] <- cols[[as.character(dd$performance[nrow(dd)])]]; line[j] <- "#FFFFFF"; hi[j] <- "text"
-        h <- hist_by_fid[k]
-        tx[j] <- perf_im_hover(dd, if (length(h)) unname(h) else NA_character_, cols)
+        tx[j] <- perf_im_hover(dd, hist_txt_for(k, m), cols)
       }
     }
     cnt <- dplyr::count(dplyr::distinct(d[, c("ADM0_NAME", "ADM1_NAME", "ADM2_NAME", "performance")]), performance, name = "n")
     n_by <- stats::setNames(rep(0L, length(bands)), bands)
     n_by[as.character(cnt$performance)] <- as.integer(cnt$n)
-    list(fill = fill, line = line, text = tx, hover = hi, counts = n_by, month = m)
-  })
+    out <- list(fill = fill, line = line, text = tx, hover = hi, counts = n_by, month = m)
+    cache[[key]] <- out
+    out
+  }
 
   cb <- lapply(split(seq_len(nrow(shp)), shp$ADM0_NAME), function(ix) {
     xs <- unlist(lapply(dist_xy[ix], `[[`, "x")); ys <- unlist(lapply(dist_xy[ix], `[[`, "y"))
@@ -1473,7 +1484,7 @@ perf_im_prepare <- function(res) {
   })
   list(
     bands = bands, cols = cols, months = months, labels = format(months, "%b %Y"),
-    dist_xy = dist_xy, cty_x = cty_x, cty_y = cty_y, ln = ln, by_month = by_month,
+    dist_xy = dist_xy, cty_x = cty_x, cty_y = cty_y, ln = ln, month_data = month_data,
     view = iv$view, country_bb = cb, countries = sort(names(cb))
   )
 }
@@ -1539,11 +1550,12 @@ perf_im_server <- function(input, output, session, res_fn, tab_id = NULL, tab_va
     shiny::updateActionButton(session, "perf_im_play", label = "Check", icon = shiny::icon("play"))
     if (is.null(p)) return()
     n <- length(p$months)
-    ch <- c(stats::setNames("all", if (n > 1) paste0("All months (", n, ")") else "All months"))
-    for (k in c(3L, 6L, 12L)) if (n > k) ch <- c(ch, stats::setNames(paste0("l", k), paste0("Last ", k, " months")))
+    ch <- character(0)
+    for (k in c(12L, 6L, 3L)) if (n > k) ch <- c(ch, stats::setNames(paste0("l", k), paste0("Last ", k, " months")))
+    ch <- c(ch, stats::setNames("all", if (n > 1) paste0("All months (", n, ")") else "All months"))
     yrs <- sort(unique(format(p$months, "%Y")), decreasing = TRUE)
     if (length(yrs) > 1) ch <- c(ch, stats::setNames(paste0("y", yrs), paste("Year", yrs)))
-    shiny::updateSelectInput(session, "perf_im_period", choices = ch, selected = "all")
+    shiny::updateSelectInput(session, "perf_im_period", choices = ch, selected = if (n > 12) "l12" else "all")
     shiny::updateSelectInput(session, "perf_im_zoom", choices = c("All countries", p$countries), selected = "All countries")
   }, ignoreNULL = FALSE)
 
@@ -1607,7 +1619,7 @@ perf_im_server <- function(input, output, session, res_fn, tab_id = NULL, tab_va
   output$perf_im_head <- shiny::renderUI({
     p <- prep()
     if (is.null(p)) return(shiny::div(class = "pim-sub", "No district results to map for the current selection."))
-    m <- p$by_month[[cur()]]
+    m <- p$month_data(cur())
     n <- sum(m$counts)
     pct <- if (n > 0) round(100 * m$counts[["high"]] / n) else 0
     shiny::div(
@@ -1618,7 +1630,7 @@ perf_im_server <- function(input, output, session, res_fn, tab_id = NULL, tab_va
 
   output$perf_im_bar <- shiny::renderUI({
     p <- prep(); shiny::req(p)
-    m <- p$by_month[[cur()]]
+    m <- p$month_data(cur())
     n <- sum(m$counts)
     txt <- c(high = "#fff", moderate = "#14303A", poor = "#fff", "very poor" = "#fff")
     segs <- lapply(p$bands, function(b) {
@@ -1632,9 +1644,10 @@ perf_im_server <- function(input, output, session, res_fn, tab_id = NULL, tab_va
     shiny::tagList(shiny::div(class = "pim-bar", segs), shiny::div(class = "pim-legend", leg))
   })
 
-  output$perf_im_map <- plotly::renderPlotly({
+  # shinyRenderWidget instead of renderPlotly: renderPlotly would run plotly_build() a second time over every trace (seconds for ~1800 districts)
+  output$perf_im_map <- htmlwidgets::shinyRenderWidget({
     p <- prep(); shiny::req(p)
-    m <- p$by_month[[length(p$months)]]
+    m <- p$month_data(shiny::isolate(cur()))
     rg <- perf_im_range(p$view)
     n <- length(p$dist_xy)
     hl <- list(bgcolor = "#FFFFFF", bordercolor = "#D5DCE1", align = "left", font = list(color = "#14303A", size = 12.5))
@@ -1659,13 +1672,13 @@ perf_im_server <- function(input, output, session, res_fn, tab_id = NULL, tab_va
     plotly::config(w, displaylogo = FALSE, scrollZoom = TRUE,
                    modeBarButtonsToRemove = c("select2d", "lasso2d", "toggleSpikelines", "hoverClosestCartesian", "hoverCompareCartesian"),
                    toImageButtonOptions = list(format = "png", filename = "lqas_district_map", scale = 2))
-  })
+  }, plotly::plotlyOutput, environment(), FALSE)
 
   # month change: only the colours and texts are swapped, so the zoom the user chose is kept
   shiny::observe({
     p <- prep(); shiny::req(p)
     i <- cur()
-    m <- p$by_month[[i]]
+    m <- p$month_data(i)
     n <- length(p$dist_xy)
     proxy <- plotly::plotlyProxy("perf_im_map", session)
     plotly::plotlyProxyInvoke(proxy, "restyle",
