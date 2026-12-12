@@ -723,7 +723,6 @@ snap_server <- function(id, blocks = NULL, files = SNAP_FILES) {
         lm <- max(M$date[M$src == "LQAS"], na.rm = TRUE); im <- max(M$date[M$src == "IM"], na.rm = TRUE)
         bits <- c(bits, paste0("LQAS rounds to ", format(lm, "%b %Y")), paste0("IM rounds to ", format(im, "%b %Y")))
       }
-      if (!is.null(S)) bits <- c(bits, paste0("ONA counts generated ", substr(max(S$generated_at), 1, 10)))
       shiny::tags$div(class = "snap-asof", paste(bits, collapse = "  |  "))
     })
 
