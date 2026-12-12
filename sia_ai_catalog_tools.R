@@ -12,7 +12,7 @@
 # Datasets: "lqas" (data_sources$main_data) and "admin" (data_sources$admin_data), as loaded by the dashboard.
 # ============================================================
 
-CATALOG_TOOLS_VERSION <- "2026-11-26"
+CATALOG_TOOLS_VERSION <- "2026-12-12"
 
 .cat_reason_cols <- c(
   "non-compliance" = "r_non_compliance", "house not visited" = "r_house_not_visited", "child absent" = "r_childabsent",
@@ -65,7 +65,20 @@ CATALOG_TOOLS_VERSION <- "2026-11-26"
       countries = list(unit = "countries", def = "distinct countries with records", formula = "distinct Country"),
       share_co_administered = list(unit = "percent of records", def = "share of records of co-administered campaigns (nOPV2 & bOPV, or nOPV2_bOPV_IPV)", formula = "100 * mean(Vaccine_type in co-administered)"),
       records_without_geo_code = list(unit = "records", def = "records with no AFROGDB geo_code", formula = "sum(is.na(geo_code))"),
-      latest_date = list(unit = "date", def = "latest SIA start date in the data", formula = "max(SIA_date)")
+      latest_date = list(unit = "date", def = "latest SIA start date in the data", formula = "max(SIA_date)"),
+      measles_doses = list(unit = "doses (vaccinations)", def = "measles vaccine given together with the polio campaigns, all rounds summed (only the district-rounds where measles was delivered; the 'Measles' cards of At a Glance)", formula = "sum(NbrVacMeasles)"),
+      measles_children_vaccinated = list(unit = "children", def = "children given measles with the campaigns, as the At a Glance tile: for each country the month with the most measles vaccinations, summed over countries", formula = "sum over countries of max over months of sum(NbrVacMeasles)"),
+      measles_campaigns = list(unit = "campaigns", def = "polio campaigns (country + response) that delivered measles in at least one district-round", formula = "distinct (Country, Response) where NbrVacMeasles > 0"),
+      measles_rounds = list(unit = "rounds", def = "campaign rounds that delivered measles", formula = "distinct (Country, Response, Round_Add) where NbrVacMeasles > 0"),
+      measles_districts = list(unit = "districts", def = "districts reached with measles in any round", formula = "distinct (Country, Province, District) where NbrVacMeasles > 0"),
+      ipv_doses = list(unit = "doses (vaccinations)", def = "IPV doses given with the polio campaigns, all rounds summed (only the district-rounds where IPV was delivered; the 'IPV' cards of At a Glance)", formula = "sum(TotalNbrVaccIPV)"),
+      ipv_children_vaccinated = list(unit = "children", def = "children given IPV with the campaigns, as the At a Glance tile: for each country the month with the most IPV vaccinations, summed over countries", formula = "sum over countries of max over months of sum(TotalNbrVaccIPV)"),
+      ipv_campaigns = list(unit = "campaigns", def = "polio campaigns (country + response) that delivered IPV in at least one district-round", formula = "distinct (Country, Response) where TotalNbrVaccIPV > 0"),
+      ipv_rounds = list(unit = "rounds", def = "campaign rounds that delivered IPV", formula = "distinct (Country, Response, Round_Add) where TotalNbrVaccIPV > 0"),
+      ipv_districts = list(unit = "districts", def = "districts reached with IPV in any round", formula = "distinct (Country, Province, District) where TotalNbrVaccIPV > 0"),
+      vitamin_a_doses = list(unit = "doses", def = "vitamin A given with the polio campaigns", formula = "sum(NbrVacVitA)"),
+      sth_doses = list(unit = "doses", def = "deworming (soil-transmitted helminths, STH) treatments given with the polio campaigns", formula = "sum(NbrVacDeparasit)"),
+      yellow_fever_doses = list(unit = "doses (vaccinations)", def = "yellow fever vaccine given with the polio campaigns", formula = "sum(NbrVacYF)")
     )
   )
 )
@@ -81,7 +94,9 @@ CATALOG_TOOLS_VERSION <- "2026-11-26"
     "Coverage above 1.5 is not credible (target too low): quote the number of such records beside any coverage.",
     "Measles-rubella (MR) rows are not polio and are left out of polio figures.",
     "For co-administered rows the total is the larger of the two vaccine totals: never add nOPV2 and bOPV.",
-    "Absence of a record is not zero coverage: pending rounds are not in the file."
+    "Absence of a record is not zero coverage: pending rounds are not in the file.",
+    "Measles, IPV, vitamin A, STH and yellow fever figures count only the district-rounds where that intervention was delivered together with the polio campaign; IPV and measles are subsets of the polio figures, never to be added to them.",
+    "The vaccine filter 'ipv' selects every record whose vaccine label contains IPV (for example nOPV2_bOPV_IPV): the campaigns where IPV was implemented, not IPV-only campaigns. For the number of IPV doses use ipv_doses."
   )
 )
 
@@ -138,7 +153,9 @@ catalog_query <- function(data_sources, dataset = "lqas", metric = NULL, by = NU
     b <- toupper(trimws(as.character(unlist(block)))); d <- d[toupper(as.character(d[[col("block")]])) %in% b, , drop = FALSE]; applied$block <- b
   }
   if (!is.null(vaccine) && length(vaccine)) {
-    v <- tolower(trimws(as.character(unlist(vaccine)))); d <- d[tolower(as.character(d[[col("vaccine")]])) %in% v, , drop = FALSE]; applied$vaccine <- v
+    v <- tolower(trimws(as.character(unlist(vaccine)))); vt <- tolower(as.character(d[[col("vaccine")]]))
+    # 'ipv' = any record whose vaccine label contains IPV (campaigns where IPV was implemented, e.g. nOPV2_bOPV_IPV), as in At a Glance
+    d <- d[vt %in% setdiff(v, "ipv") | ("ipv" %in% v & grepl("ipv", vt, fixed = TRUE)), , drop = FALSE]; applied$vaccine <- v
   }
   if (dataset == "lqas" && !is.null(performance) && length(performance)) {
     pf <- tolower(trimws(as.character(unlist(performance)))); d <- d[tolower(as.character(d$performance)) %in% pf, , drop = FALSE]; applied$performance <- pf
@@ -175,6 +192,22 @@ catalog_query <- function(data_sources, dataset = "lqas", metric = NULL, by = NU
         latest_date = if (any(!is.na(x$.date))) as.numeric(max(x$.date, na.rm = TRUE)) else NA_real_,
         NA_real_)
     } else {
+      # an intervention given with the campaigns (measles, IPV, ...): only the district-rounds where it was delivered (same method as At a Glance)
+      grp <- function(colname, what) {
+        if (!colname %in% names(x)) return(NA_real_)
+        dz <- num(x[[colname]]); k <- !is.na(dz) & dz > 0
+        if (!any(k)) return(0)
+        b <- x[k, , drop = FALSE]; b$.dz <- dz[k]
+        nk <- function(...) { z <- do.call(paste, c(lapply(list(...), function(u) toupper(trimws(as.character(u)))), sep = "|")); length(unique(z)) }
+        switch(what,
+          doses = sum(b$.dz),
+          children = { bb <- b[!is.na(b$.date), , drop = FALSE]
+            if (!nrow(bb)) NA_real_ else {
+              s <- tapply(bb$.dz, list(toupper(trimws(as.character(bb$Country))), format(bb$.date, "%Y-%m")), sum, na.rm = TRUE)
+              sum(apply(s, 1, function(r) { r <- r[!is.na(r)]; if (length(r)) max(r) else 0 })) } },
+          campaigns = nk(b$Country, b$Response), rounds = nk(b$Country, b$Response, b$Round_Add),
+          districts = nk(b$Country, b$Province, b$District), NA_real_)
+      }
       pol <- x[is.na(x$Vaccine_type) | x$Vaccine_type != "MR", , drop = FALSE]
       v <- num(pol$TotalNbrVaccPolio); p <- num(pol$PopPolio); ok <- !is.na(v) & !is.na(p) & p > 0
       switch(metric,
@@ -191,6 +224,11 @@ catalog_query <- function(data_sources, dataset = "lqas", metric = NULL, by = NU
         share_co_administered = 100 * mean(x$Vaccine_type %in% c("nOPV2 & bOPV", "nOPV2_bOPV_IPV")),
         records_without_geo_code = sum(is.na(x$geo_code) | x$geo_code == ""),
         latest_date = if (any(!is.na(x$.date))) as.numeric(max(x$.date, na.rm = TRUE)) else NA_real_,
+        measles_doses = grp("NbrVacMeasles", "doses"), measles_children_vaccinated = grp("NbrVacMeasles", "children"),
+        measles_campaigns = grp("NbrVacMeasles", "campaigns"), measles_rounds = grp("NbrVacMeasles", "rounds"), measles_districts = grp("NbrVacMeasles", "districts"),
+        ipv_doses = grp("TotalNbrVaccIPV", "doses"), ipv_children_vaccinated = grp("TotalNbrVaccIPV", "children"),
+        ipv_campaigns = grp("TotalNbrVaccIPV", "campaigns"), ipv_rounds = grp("TotalNbrVaccIPV", "rounds"), ipv_districts = grp("TotalNbrVaccIPV", "districts"),
+        vitamin_a_doses = grp("NbrVacVitA", "doses"), sth_doses = grp("NbrVacDeparasit", "doses"), yellow_fever_doses = grp("NbrVacYF", "doses"),
         NA_real_)
     }
   }
@@ -217,6 +255,8 @@ catalog_query <- function(data_sources, dataset = "lqas", metric = NULL, by = NU
     vals <- vapply(split(seq_len(nrow(d)), key), function(ix) value_of(d[ix, , drop = FALSE]), numeric(1))
     tb <- data.frame(group = names(vals), value = round(as.numeric(vals), 4), n_rows = as.integer(vapply(split(seq_len(nrow(d)), key), length, integer(1))), stringsAsFactors = FALSE)
     if (!is.null(min_n) && is.numeric(min_n)) { tb <- tb[tb$n_rows >= min_n, , drop = FALSE]; applied$min_rows_per_group <- min_n; result$filters <- applied }
+    # an intervention given with the campaigns: list only the groups where it was delivered
+    if (grepl("^(measles|ipv)_", metric) || metric %in% c("vitamin_a_doses", "sth_doses", "yellow_fever_doses")) tb <- tb[!is.na(tb$value) & tb$value > 0, , drop = FALSE]
     ord <- if (any(by %in% c("year", "month"))) order(tb$group) else order(-tb$value)
     tb <- tb[ord, , drop = FALSE]; rownames(tb) <- NULL
     result$group_by <- by; result$groups_total <- nrow(tb); result$table <- utils::head(tb, top_n)
@@ -240,6 +280,8 @@ catalog_query <- function(data_sources, dataset = "lqas", metric = NULL, by = NU
     if (metric %in% c("children_vaccinated", "doses_administered", "target_population", "coverage", "share_districts_95")) warn <- c(warn, "Measles-rubella (MR) records are excluded from this polio figure.")
     if (metric %in% c("children_vaccinated", "doses_administered") && any(d$Vaccine_type %in% c("nOPV2 & bOPV", "nOPV2_bOPV_IPV"), na.rm = TRUE)) warn <- c(warn, "Co-administered rows count the larger of the two vaccine totals, not their sum.")
     if (metric == "children_vaccinated") warn <- c(warn, "This is the dashboard tile: an estimate of distinct children (for each country the month with the most vaccinations, summed over countries). For all vaccinations added up, ask for doses_administered.")
+    if (grepl("^(measles|ipv)_", metric) || metric %in% c("vitamin_a_doses", "sth_doses", "yellow_fever_doses")) warn <- c(warn, "Counts only the district-rounds where this intervention was delivered together with the polio campaign; it is a subset of the polio figures, not an addition to them.")
+    if (grepl("^ipv_", metric)) warn <- c(warn, "IPV = campaigns where IPV was implemented (IPV doses are recorded in TotalNbrVaccIPV, mostly Nigeria and Angola), not IPV-only campaigns.")
     if (metric == "doses_administered") warn <- c(warn, "These are doses (vaccinations): the same child is counted once per round. It is not the number of children vaccinated; ask for children_vaccinated for that.")
   }
   result$warnings <- unique(warn)

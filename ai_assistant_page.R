@@ -11,7 +11,7 @@
 # The data are the session's own copies (a dashboard locked on a block only sees that block).
 # ============================================================
 
-AIA_VERSION <- "2026-12-03"
+AIA_VERSION <- "2026-12-12"
 
 # the key and the package that the chat needs
 aia_chat_status <- function() {
@@ -32,7 +32,8 @@ aia_prepare <- function(d, dataset, blocks = NULL) {
   rc <- get0(".cat_reason_cols", inherits = TRUE, ifnotfound = character(0))
   want <- unique(c(unname(sp[[dataset]]$dims), sp[[dataset]]$date_col, unname(rc),
                    if (dataset == "lqas") c("total_sampled", "total_vaccinated", "total_missed", "status", "performance", "response", "country", "geo_code")
-                   else c("TotalNbrVaccPolio", "PopPolio", "Vaccine_type", "Response", "Country", "geo_code")))
+                   else c("TotalNbrVaccPolio", "PopPolio", "Vaccine_type", "Response", "Country", "geo_code", "District", "Province", "Round_Add",
+                          "NbrVacMeasles", "TotalNbrVaccIPV", "NbrVacVitA", "NbrVacDeparasit", "NbrVacYF")))
   low <- tolower(names(d))
   for (w in want) {
     if (!(w %in% names(d))) {
