@@ -97,7 +97,7 @@ snap_vfam <- function(v) {
   k <- toupper(gsub("[^A-Za-z0-9]", "", as.character(v)))
   hn <- grepl("NOPV", k); hb <- grepl("BOPV", k)
   ifelse(hn & hb, "both", ifelse(hn, "nopv", ifelse(hb, "bopv",
-         ifelse(grepl("MOPV", k), "mopv", ifelse(k == "MR", "mr", ifelse(grepl("IPV", k), "ipv", "other"))))))
+         ifelse(grepl("MOPV", k), "mopv", ifelse(k == "MR", "mr", "other")))))
 }
 
 # Vaccine type used by the selector on the Campaign delivery section. One type per
@@ -641,9 +641,11 @@ snap_server <- function(id, blocks = NULL, files = SNAP_FILES) {
       cls <- vapply(cl, function(f) {
         n <- any(f %in% c("nopv", "both")); b <- any(f %in% c("bopv", "both"))
         m <- any(f == "mopv")
-        if (n && b) "both" else if (n) "nopv" else if (b) "bopv" else if (any(f == "ipv")) "ipv" else if (m) "mopv" else "other"
+        if (n && b) "both" else if (n) "nopv" else if (b) "bopv" else if (m) "mopv" else "other"
       }, character(1))
-      r$mix <- c(nopv = sum(cls == "nopv"), bopv = sum(cls == "bopv"), both = sum(cls == "both"), ipv = sum(cls == "ipv"),
+      # IPV = campaigns where IPV was implemented (label contains IPV, e.g. nOPV2_bOPV_IPV); such a campaign is also counted in its OPV group above
+      n_ipv <- sum(vapply(split(a$vt, a$ckey), function(v) any(v == "ipv"), logical(1)))
+      r$mix <- c(nopv = sum(cls == "nopv"), bopv = sum(cls == "bopv"), both = sum(cls == "both"), ipv = n_ipv,
                  mopv = sum(cls == "mopv"), other = sum(cls == "other"))
       r$dmax <- suppressWarnings(max(a$date, na.rm = TRUE))
       r
@@ -762,20 +764,22 @@ snap_server <- function(id, blocks = NULL, files = SNAP_FILES) {
       r <- adm_metrics()
       if (!length(r)) return(shiny::div(class = "alert alert-warning",
         paste0("No administrative data for this selection (", vacc_label(), ", ", SNAP_CTYPE[[sel_ctype()]], ").")))
-      mix <- r$mix; tot <- sum(mix[c("nopv", "bopv", "both", "ipv")])
+      mix <- r$mix; tot <- sum(mix[c("nopv", "bopv", "both")])
       pc <- function(x) if (tot > 0) x / tot else NA_real_
       cols <- c(nopv = "#0072B2", bopv = "#D55E00", both = "#009E73", ipv = "#CC79A7")
       lab <- c(nopv = "nOPV2", bopv = "bOPV", both = "nOPV + bOPV (co-administration)", ipv = "IPV")
-      stack <- shiny::div(class = "snap-stack", lapply(names(cols), function(k)
+      stack <- shiny::div(class = "snap-stack", lapply(c("nopv", "bopv", "both"), function(k)
         shiny::div(class = "snap-seg", style = sprintf("width:%.2f%%;background:%s;--c:%s;", if (tot > 0) 100 * mix[[k]] / tot else 0, cols[[k]], cols[[k]]),
                    title = paste0(lab[[k]], ": ", mix[[k]]))))
       legend <- shiny::div(class = "snap-legend", lapply(names(cols), function(k)
         shiny::div(class = "snap-lrow",
           shiny::span(shiny::span(class = "dot", style = paste0("background:", cols[[k]], ";--c:", cols[[k]], ";")), lab[[k]]),
           shiny::span(class = "n", mix[[k]]), shiny::span(class = "p", snap_pct(pc(mix[[k]]))))))
+      ipv_txt <- if (mix[["ipv"]] > 0) paste0("IPV: campaigns where IPV was implemented (", mix[["ipv"]], "). They are also counted in their nOPV2 / bOPV / co-administration group, so the IPV line is not part of the bar. ") else NULL
       other_txt <- if (mix[["mopv"]] + mix[["other"]] > 0) paste0(
         if (mix[["mopv"]] > 0) paste0(mix[["mopv"]], " mOPV2 campaign(s) (2020-2021 responses) not shown in the bar; select mOPV2 above to see them. ") else "",
         if (mix[["other"]] > 0) paste0(mix[["other"]], " campaign(s) of another vaccine not shown.") else "") else NULL
+      other_txt <- if (!is.null(ipv_txt) || !is.null(other_txt)) paste0(ipv_txt, other_txt) else NULL
       vl <- vacc_label(); only <- sel_vacc() != "all"
       # table: one line per vaccine type
       bv <- if (SNAP_SHOW_VTABLE) adm_by_vacc() else NULL
