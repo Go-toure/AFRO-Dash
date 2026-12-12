@@ -1677,11 +1677,6 @@ perf_im_server <- function(input, output, session, res_fn, tab_id = NULL, tab_va
     v <- vis()
     shiny::updateRadioButtons(session, "perf_im_month", choices = stats::setNames(v, p$labels[v]),
                               selected = max(v), inline = TRUE)
-    # the second view is named after what is selected, e.g. "All maps (6 months: Jun 2026 to Nov 2026)"
-    rng <- if (length(v) > 1) paste0(length(v), " months: ", p$labels[min(v)], " to ", p$labels[max(v)]) else p$labels[v]
-    shiny::updateRadioButtons(session, "perf_im_view",
-                              choices = stats::setNames(c("single", "grid"), c("One map", paste0("All maps (", rng, ")"))),
-                              selected = shiny::isolate(input$perf_im_view), inline = TRUE)
   })
 
   cur <- shiny::reactive({
