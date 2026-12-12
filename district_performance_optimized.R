@@ -26,7 +26,8 @@ district_lqas_performance <- function(data,
                                       all_countries = NULL,
                                       all_provinces = NULL,
                                       all_districts = NULL,
-                                      ambiguous_district_pairs = NULL) {
+                                      ambiguous_district_pairs = NULL,
+                                      interactive_only = FALSE) {
   # Ethiopia by woreda (zone layer kept for the other views): see eth_woreda_view.R
   if (exists("eth_woreda_view", mode = "function")) {
     .ev <- eth_woreda_view(data, all_districts, ambiguous_district_pairs, district_selection)
@@ -794,7 +795,9 @@ district_lqas_performance <- function(data,
     keep    <- ar >= 0.0005 * sum(ar)
     bb      <- sf::st_bbox(parts[keep])
     # island countries (Mauritius, Seychelles, Comoros, Cabo Verde, Sao Tome...) are far smaller than the 0.05% cut-off: keep the main polygon of every country of the map
-    cp  <- suppressWarnings(sf::st_cast(sf::st_make_valid(country_layer[, "ADM0_NAME"]), "POLYGON"))
+    # whole region (no block chosen): every African country counts, also those outside the blocks (Cabo Verde, Sao Tome...)
+    frame_layer <- if (is.null(block_selection) && (is.null(country_selection) || length(country_selection) == 0) && !is.null(Africa)) Africa else country_layer
+    cp  <- suppressWarnings(sf::st_cast(sf::st_cast(sf::st_make_valid(frame_layer[, "ADM0_NAME"]), "MULTIPOLYGON"), "POLYGON"))   # via MULTIPOLYGON: a direct cast keeps only one part of a multi-part country
     cpa <- as.numeric(sf::st_area(cp))
     big <- as.logical(stats::ave(cpa, cp$ADM0_NAME, FUN = function(z) z == max(z)))
     cb2 <- sf::st_bbox(cp[big, ])
@@ -841,6 +844,9 @@ district_lqas_performance <- function(data,
       }, error = function(e) NULL)
     )
   }, error = function(e) NULL)
+
+  # the interactive map only needs the district results: skip the static maps, heatmap and tables (much faster over the whole history)
+  if (isTRUE(interactive_only)) return(list(iv = iv))
 
   for (sel_date in unique_months) {
 
@@ -1196,7 +1202,7 @@ LQAS_PERF_COLS  <- c("high" = "green4", "moderate" = "yellow", "poor" = "red", "
 # Neutral colours of the district maps (land without data, province lines, outlines, text)
 LQAS_MAP_UI <- list(
   africa = "#EEF1F4", afro = "#F8F9FB", land = "#F5F7F9", province = "#E4E9ED",
-  outline = "#5A6B74", disputed = "#B9C2C8", ink = "#14303A", muted = "#6B7A82"
+  outline = "#5A6B74", disputed = "#4D4D4D", ink = "#14303A", muted = "#6B7A82"
 )
 
 # Height (same unit as `width`) of the month-by-district map picture, from the shape of the maps and the panel grid.
@@ -1516,7 +1522,8 @@ perf_im_prepare <- function(res) {
   list(
     bands = bands, cols = cols, months = months, labels = format(months, "%b %Y"),
     dist_xy = dist_xy, cty_x = cty_x, cty_y = cty_y, ln = ln, oth = oth, wsh = wsh, month_data = month_data,
-    view = iv$view, country_bb = cb, countries = sort(names(cb))
+    view = iv$view, country_bb = cb, countries = sort(names(cb)),
+    fids = shp$.fid, fid_months = unique(rows[, c(".fid", "month")])
   )
 }
 
@@ -1636,7 +1643,7 @@ perf_im_ui <- function() {
       shiny::div(class = "pim-controls",
         shiny::div(class = "pim-chips", shiny::radioButtons("perf_im_view", NULL, choices = c("One map" = "single", "All maps" = "grid"), inline = TRUE)),
         shiny::div(class = "pim-period", style = "min-width:170px;",
-                   shiny::selectInput("perf_im_period", NULL, choices = c("All months" = "all"), width = "190px"))
+                   shiny::selectInput("perf_im_period", NULL, choices = c("Last 12 months" = "l12"), selected = "l12", width = "190px"))
       ),
       shiny::conditionalPanel("input.perf_im_view != 'grid'",
         shiny::div(class = "pim-head", shiny::uiOutput("perf_im_head")),
@@ -1775,18 +1782,31 @@ perf_im_server <- function(input, output, session, res_fn, tab_id = NULL, tab_va
     shiny::tagList(shiny::div(class = "pim-bar", segs), shiny::div(class = "pim-legend", leg))
   })
 
+  # only the districts that have a result in the chosen period are drawn (about half of the polygons for the last 12 months):
+  # fewer shapes in the browser, faster to open. A different period draws the map again.
+  dsel <- shiny::reactive({
+    p <- prep(); shiny::req(p)
+    fm <- p$fid_months
+    f <- unique(fm$.fid[fm$month %in% p$months[vis()]])
+    sort(stats::na.omit(match(f, p$fids)))
+  })
+
   # shinyRenderWidget instead of renderPlotly: renderPlotly would run plotly_build() a second time over every trace (seconds for ~1800 districts)
   output$perf_im_map <- htmlwidgets::shinyRenderWidget({
     p <- prep(); shiny::req(p)
     m <- p$month_data(shiny::isolate(cur()))
-    rg <- perf_im_range(p$view)
-    n <- length(p$dist_xy)
+    idx <- dsel()
+    z <- shiny::isolate(input$perf_im_zoom)
+    bb <- if (!is.null(z) && z %in% names(p$country_bb)) p$country_bb[[z]] else NULL
+    rg <- if (is.null(bb)) perf_im_range(p$view) else perf_im_range(c(xmin = bb[1], ymin = bb[2], xmax = bb[3], ymax = bb[4]), pad = 0.08)
+    n <- length(idx)
     hl <- list(bgcolor = "#FFFFFF", bordercolor = "#D5DCE1", align = "left", font = list(color = "#14303A", size = 12.5))
     tr <- vector("list", n + 2L)
     tr[[1]] <- list(type = "scatter", mode = "lines", x = p$cty_x, y = p$cty_y, fill = "toself", fillcolor = "#F5F7F9",
                     line = list(color = "#FFFFFF", width = 0.8), hoverinfo = "skip", showlegend = FALSE, name = "base")
-    for (i in seq_len(n)) {
-      tr[[i + 1L]] <- list(type = "scatter", mode = "lines", x = p$dist_xy[[i]]$x, y = p$dist_xy[[i]]$y, fill = "toself",
+    for (k in seq_len(n)) {
+      i <- idx[k]
+      tr[[k + 1L]] <- list(type = "scatter", mode = "lines", x = p$dist_xy[[i]]$x, y = p$dist_xy[[i]]$y, fill = "toself",
                            fillcolor = m$fill[i], line = list(color = m$line[i], width = 0.4), hoveron = "fills",
                            hoverinfo = m$hover[i], text = m$text[i], hoverlabel = hl, showlegend = FALSE, name = "")
     }
@@ -1845,10 +1865,11 @@ perf_im_server <- function(input, output, session, res_fn, tab_id = NULL, tab_va
     p <- prep(); shiny::req(p)
     i <- cur()
     m <- p$month_data(i)
-    n <- length(p$dist_xy)
+    idx <- dsel()
+    n <- length(idx)
     proxy <- plotly::plotlyProxy("perf_im_map", session)
     plotly::plotlyProxyInvoke(proxy, "restyle",
-      list(fillcolor = as.list(m$fill), "line.color" = as.list(m$line), text = as.list(m$text), hoverinfo = as.list(m$hover)),
+      list(fillcolor = as.list(m$fill[idx]), "line.color" = as.list(m$line[idx]), text = as.list(m$text[idx]), hoverinfo = as.list(m$hover[idx])),
       as.list(seq_len(n)))
   })
 

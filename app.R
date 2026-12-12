@@ -10837,6 +10837,7 @@ server <- function(input, output, session) {
     fa <- perf_last_args()
     req(fa)
     for (nm in c("x_months", "year_selection", "year_filter", "month_filter", "last_data_months")) fa[nm] <- list(NULL)
+    fa$interactive_only <- TRUE   # only the district results are needed: skips the static maps, heatmap and tables
     withProgress(message = "Preparing the interactive map", value = 0.4, {
       tryCatch(
         do.call(district_lqas_performance, fa),
