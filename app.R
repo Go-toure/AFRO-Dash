@@ -81,7 +81,6 @@ www_asset <- function(file) {
 }
 
 # ---- Explicit package loading (required for deployment) ----
-library(future)
 library(promises)  
 library(shinycssloaders)
 library(shiny)
@@ -104,11 +103,7 @@ library(lubridate)
 library(ggplot2)
 library(scales)
 library(patchwork)
-library(ggspatial)
-library(ggforce)
-library(osmdata)
 library(cowplot)
-library(ggplotify)
 
 # ---- Data handling & outputs ----
 library(flextable)
@@ -116,9 +111,6 @@ library(openxlsx)
 library(writexl)
 library(officer)
 library(tools)
-library(treemapify)
-library(ggradar)
-library(networkD3)
 
 # ---- Spatial ----
 library(sf)
@@ -127,17 +119,9 @@ library(sf)
 library(grid)
 library(conflicted)
 
-plan(multisession) # Enables parallel background processing
+# (the app uses no futures: the multisession workers that used to be started here only cost start-up time and memory)
 
 scope_analysis <- reactiveVal(NULL)
-
-# Keep deployment light
-if (interactive()) {
-  future::plan(future::multisession)  # parallel locally
-} else {
-  # On shinyapps.io, use sequential plan to avoid worker crashes/disconnects
-  future::plan(future::sequential)
-}
 
 
 # ---- Deployment Detection ----
@@ -224,13 +208,13 @@ required_packages <- c(
   "dplyr", "readr", "stringr", "tidyr", "forcats", "tibble", "purrr", "lubridate",
   
   # Visualization
-  "ggplot2", "scales", "patchwork", "ggspatial", "ggplotify", "cowplot", "ggforce",
+  "ggplot2", "scales", "patchwork", "cowplot",
   
   # Data handling & outputs
   "flextable", "openxlsx", "writexl", "officer",
   
   # Spatial
-  "sf", "osmdata",
+  "sf",
   
   # Utilities
   "grid", "conflicted", "tools", "shinyjs", "qrencoder"
@@ -242,6 +226,7 @@ safe_package_load <- function(pkg_list) {
   cat("Loading packages...\n")
   
   for (pkg in pkg_list) {
+    if (paste0("package:", pkg) %in% search()) next
     if (!requireNamespace(pkg, quietly = TRUE)) {
       cat("Installing missing package:", pkg, "\n")
       tryCatch({
@@ -519,6 +504,7 @@ if ("conflicted" %in% loadedNamespaces()) {
   conflict_prefer("box", "shinydashboard", quiet = TRUE)
   conflict_prefer("intersect", "base", quiet = TRUE)
   conflict_prefer("year", "lubridate", quiet = TRUE)  # Add this line
+  for (.p in list(c("validate", "shiny"), c("flatten", "purrr"))) tryCatch(conflict_prefer(.p[1], .p[2], quiet = TRUE), error = function(e) NULL)
   conflict_prefer("month", "lubridate", quiet = TRUE) # Also good to add month if you use it
   conflict_prefer("day", "lubridate", quiet = TRUE)   # Also good to add day if you use it
   cat("Conflict resolution applied\n")
@@ -4353,11 +4339,7 @@ reasons_heatmap_analysis <- function(data, x_months = NULL, specific_month = NUL
 # `options()`/deployment-config blocks with no effect. Removed as dead/harmful
 # duplication -- the real loads and afro_blocks definition are earlier in this file.
 
-# Handle font issues
-if (!"Lato" %in% extrafont::fonts()) {
-  message("Lato font not found - using default font")
-  # Set a default font in your theme
-}
+# (the check for the Lato font through extrafont was removed: it only printed a message and loaded a heavy package at every start)
 
 # dashboardHeader(
 #   title = tags$div(
@@ -7738,6 +7720,43 @@ vbox_fun <- function(value, subtitle, icon_name, color = "blue") {
 
 
 
+# The page only depends on the block and on today's date (default years / date ranges), so it is built once per block and day and then reused for every visitor
+# (building it took about a second at each visit).
+.ui_cache <- new.env(parent = emptyenv())
+# The analysis behind the Interactive Map is kept for every visitor with the same filters and the same data (perf_im_res_cached, district_performance_optimized.R)
+perf_im_run <- function(f, data, afro_blocks, ist_blocks) {
+  key <- paste(c(deparse(f), focus_block(), nrow(data)), collapse = "#")
+  perf_im_res_cached(key, function() district_lqas_performance(
+    data = data,
+    block_selection    = if (!identical(f$block, "All")) f$block else NULL,
+    country_selection  = f$countries,
+    province_selection = f$provinces,
+    district_selection = f$districts,
+    never_high_performing  = if (isTRUE(f$never_high)) TRUE else NULL,
+    always_high_performing = if (isTRUE(f$always_high)) TRUE else NULL,
+    afro_blocks = afro_blocks,
+    ist_blocks = ist_blocks,
+    block_type = f$block_type,
+    all_countries = all_countries,
+    all_provinces = all_provinces,
+    all_districts = all_districts,
+    ambiguous_district_pairs = AMBIGUOUS_DISTRICT_PAIRS,
+    interactive_only = TRUE
+  ))
+}
+
+ui_cached <- function() {
+  today <- format(Sys.Date())
+  key <- paste(focus_block(), today, sep = "|")
+  v <- .ui_cache[[key]]
+  if (is.null(v)) {
+    for (k in ls(.ui_cache, all.names = TRUE)) if (!endsWith(k, paste0("|", today))) rm(list = k, envir = .ui_cache)
+    v <- ui_for_block()
+    assign(key, v, envir = .ui_cache)
+  }
+  v
+}
+
 # ---- page for each request: block taken from the address (/LCB, /WA ... or ?block=LCB) ----
 ui <- function(req) {
   path <- as.character(if (is.null(req$PATH_INFO)) "/" else req$PATH_INFO)
@@ -7746,7 +7765,7 @@ ui <- function(req) {
     return(shiny::httpResponse(302L, "text/plain", "", list(Location = sub("/+$", "", path))))
   }
   if (!nzchar(FOCUS_BLOCK)) .route_block <<- route_block_from(path, req$QUERY_STRING)
-  ui_for_block()
+  ui_cached()
 }
 
 # ============================================================
@@ -7808,18 +7827,10 @@ server <- function(input, output, session) {
   # Memory management - ENHANCED VERSION
   session$allowReconnect(TRUE)
   
-  # CRITICAL: Future-specific memory optimizations
-  options(future.globals.maxSize = 800 * 1024^2)  # Increase to 800MB
-  options(future.fork.enable = FALSE)  # Disable forking (causes issues on some systems)
-  options(future.wait.interval = 0.1)  # Faster response
-  
   # Shiny options
   options(shiny.maxRequestSize = 50 * 1024^2)
   options(shiny.launch.browser = TRUE)
   options(shiny.fullstacktrace = FALSE)
-  
-  # Use sequential plan instead of multisession to reduce memory
-  future::plan(future::sequential)  # CHANGE TO SEQUENTIAL
   
   # NOTE: this used to also run a reactiveTimer(30000) that forced a full gc()
   # sweep every 30 seconds for the entire life of every session, regardless of
@@ -7922,11 +7933,7 @@ server <- function(input, output, session) {
     }
   })
   
-  # Auto garbage collection every 2 minutes
-  observe({
-    invalidateLater(120000) # 2 minutes
-    force_gc()
-  })
+  # (the full gc() every 2 minutes in every session was removed: R collects by itself, and each full collection paused the whole process)
   
   # ============================================================
   # 🌍 OPTIMIZED COUNTRY SELECTION UIs
@@ -10857,23 +10864,7 @@ server <- function(input, output, session) {
     f <- perf_im_filters()
     withProgress(message = "Loading the interactive map", value = 0.4, {
       tryCatch(
-        district_lqas_performance(
-          data = dat,
-          block_selection    = if (!identical(f$block, "All")) f$block else NULL,
-          country_selection  = f$countries,
-          province_selection = f$provinces,
-          district_selection = f$districts,
-          never_high_performing  = if (isTRUE(f$never_high)) TRUE else NULL,
-          always_high_performing = if (isTRUE(f$always_high)) TRUE else NULL,
-          afro_blocks = afro_blocks,
-          ist_blocks = ist_blocks,
-          block_type = f$block_type,
-          all_countries = all_countries,
-          all_provinces = all_provinces,
-          all_districts = all_districts,
-          ambiguous_district_pairs = AMBIGUOUS_DISTRICT_PAIRS,
-          interactive_only = TRUE
-        ),
+        perf_im_run(f, dat, afro_blocks, ist_blocks),
         error = function(e) {
           showNotification(paste0("Interactive Map failed: ", e$message), type = "error", duration = 12)
           NULL
@@ -15187,8 +15178,7 @@ server <- function(input, output, session) {
   
   # Final cleanup
   onStop(function() {
-    message("Shiny app stopped - cleaning up memory")
-    force_gc()
+    message("Shiny app stopped - cleaning up memory")   # (the memory is already handed back by session$onSessionEnded above: a second gc() was redundant)
   })
   
 } # End of server function
@@ -15196,7 +15186,71 @@ server <- function(input, output, session) {
 # ============================================================
 # Run the application
 # ============================================================
-shinyApp(ui, server, uiPattern = ".*")
+# The page itself (HTML) is the same for every visitor of a block on a given day: it is rendered once and then served from memory
+# the large server function is byte-compiled once now, so the first visitors do not wait for it
+server <- tryCatch(compiler::cmpfun(server), error = function(e) server)
+app <- shinyApp(ui, server, uiPattern = ".*")
+.page_cache <- new.env(parent = emptyenv())
+.orig_http <- app$httpHandler
+app$httpHandler <- function(req) {
+  key <- NULL
+  path <- as.character(if (is.null(req$PATH_INFO)) "/" else req$PATH_INFO)
+  trailing_slash <- !nzchar(FOCUS_BLOCK) && nchar(path) > 1 && grepl("/$", path)   # these addresses are redirected by ui(): never answered from memory
+  if (identical(req$REQUEST_METHOD, "GET") && !trailing_slash) {
+    blk <- if (nzchar(FOCUS_BLOCK)) FOCUS_BLOCK else route_block_from(as.character(if (is.null(req$PATH_INFO)) "/" else req$PATH_INFO), req$QUERY_STRING)
+    key <- paste(blk, format(Sys.Date()), sep = "|")
+    hit <- .page_cache[[key]]
+    if (!is.null(hit)) return(hit)
+  }
+  resp <- .orig_http(req)
+  if (!is.null(key) && inherits(resp, "httpResponse") && identical(as.integer(resp$status), 200L)) {
+    for (k in ls(.page_cache, all.names = TRUE)) if (!endsWith(k, paste0("|", format(Sys.Date())))) rm(list = k, envir = .page_cache)
+    assign(key, resp, envir = .page_cache)
+  }
+  resp
+}
+
+# ============================================================
+# Warm-up: the first visitor after a start should not wait for what every later visitor gets from memory (the page, the snapshot data, the IM data,
+# the District Performance geography, the Executive Review). One step at a time, a second after the app starts listening, so requests are served between
+# the steps; a step that fails is skipped.
+# ============================================================
+if (!identical(Sys.getenv("DASH_NO_WARMUP"), "1")) {
+  .warm_step <- function(label, f) {
+    t0 <- Sys.time()
+    ok <- tryCatch({ f(); TRUE }, error = function(e) { message("[warm-up] ", label, " skipped: ", conditionMessage(e)); FALSE })
+    if (ok) message(sprintf("[warm-up] %s ready (%.1f s)", label, as.numeric(difftime(Sys.time(), t0, units = "secs"))))
+    invisible(NULL)
+  }
+  .warm_steps <- list(
+    list("page", function() app$httpHandler(list(REQUEST_METHOD = "GET", PATH_INFO = "/", QUERY_STRING = "", SCRIPT_NAME = "", SERVER_NAME = "localhost", SERVER_PORT = "80", HTTP_HOST = "localhost", rook.input = NULL))),
+    list("compiled code", function() {
+      # R compiles a function the second time it is called; compiling the big module functions now means no visitor waits for it
+      for (nm in ls(globalenv())) {
+        f <- get(nm, envir = globalenv())
+        if (is.function(f) && !is.primitive(f) && !identical(nm, "server") && !identical(nm, "ui") && length(deparse(f)) >= 60)
+          tryCatch(assign(nm, compiler::cmpfun(f), envir = globalenv()), error = function(e) NULL)
+      }
+    }),
+    list("snapshot data", function() if (isTRUE(SNAPSHOT_AVAILABLE)) snap_load()),
+    list("IM data", function() if (isTRUE(IM_OVERVIEW_AVAILABLE) && exists("im_data_cached", mode = "function")) im_data_cached()),
+    list("district performance map", function() if (exists("perf_im_warm", mode = "function")) perf_im_warm(
+      perf_im_run(list(block = "All", countries = NULL, provinces = NULL, districts = NULL, never_high = FALSE, always_high = FALSE, block_type = "afro"),
+                  dat, afro_blocks_now(), ist_blocks_now()))),
+    list("executive review", function() if (isTRUE(EXEC_REVIEW_AVAILABLE) && exists("er_compute", mode = "function")) {
+      # the precomputed file is quick to load; without a valid one the review takes about 20 s, which only a deployed app does in advance
+      if (!is.null(er_cache_read()) || is_deployment) er_compute()
+    })
+  )
+  .warm_run <- function(i = 1L) {
+    if (i > length(.warm_steps)) return(invisible(NULL))
+    .warm_step(.warm_steps[[i]][[1]], .warm_steps[[i]][[2]])
+    later::later(function() .warm_run(i + 1L), delay = 0.5)
+  }
+  later::later(function() .warm_run(1L), delay = 1)
+}
+
+app
 
 
 

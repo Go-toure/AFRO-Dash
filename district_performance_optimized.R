@@ -775,16 +775,29 @@ district_lqas_performance <- function(data,
   # whole processed_data (all months at once) followed by split()-ing the
   # result by month produces the exact same per-month row set, just
   # without the repeated full-geometry duplication.
-  joined_all <- suppressWarnings(
-    dplyr::left_join(
-      district_layer,
-      processed_data,
-      by = ".match_key",
-      relationship = "many-to-many"
-    )
-  ) |>
-    dplyr::filter(!is.na(performance))
-  joined_by_month <- if (nrow(joined_all) > 0) split(joined_all, joined_all$yearmonth) else list()
+  if (isTRUE(interactive_only)) {
+    # The interactive map only needs the results (a table) and the outlines of the districts that have one (taken from district_layer below): the join
+    # that copies every polygon and the split into one sf object per month (about 3 s over the whole region) are skipped.
+    joined_all <- NULL
+    joined_attr <- suppressWarnings(
+      dplyr::left_join(sf::st_drop_geometry(district_layer), processed_data, by = ".match_key", relationship = "many-to-many")
+    ) |>
+      dplyr::filter(!is.na(performance))
+    joined_by_month <- list()
+  } else {
+    joined_all <- suppressWarnings(
+      dplyr::left_join(
+        district_layer,
+        processed_data,
+        by = ".match_key",
+        relationship = "many-to-many"
+      )
+    ) |>
+      dplyr::filter(!is.na(performance))
+    joined_attr <- NULL
+    joined_by_month <- if (nrow(joined_all) > 0) split(joined_all, joined_all$yearmonth) else list()
+  }
+  n_joined <- if (is.null(joined_all)) nrow(joined_attr) else nrow(joined_all)
 
   # Map extent: the main land masses of the layer plus every district that has data, so a far-away islet
   # (Seychelles, Mauritius, ...) no longer shrinks every map and leaves blank bands around it.
@@ -803,8 +816,8 @@ district_lqas_performance <- function(data,
     cb2 <- sf::st_bbox(cp[big, ])
     bb[c("xmin", "ymin")] <- pmin(bb[c("xmin", "ymin")], cb2[c("xmin", "ymin")])
     bb[c("xmax", "ymax")] <- pmax(bb[c("xmax", "ymax")], cb2[c("xmax", "ymax")])
-    if (nrow(joined_all) > 0) {
-      db <- sf::st_bbox(joined_all)
+    if (n_joined > 0) {
+      db <- if (is.null(joined_all)) sf::st_bbox(district_layer[district_layer$.fid %in% unique(joined_attr$.fid), ]) else sf::st_bbox(joined_all)
       bb[c("xmin", "ymin")] <- pmin(bb[c("xmin", "ymin")], db[c("xmin", "ymin")])
       bb[c("xmax", "ymax")] <- pmax(bb[c("xmax", "ymax")], db[c("xmax", "ymax")])
     }
@@ -814,7 +827,7 @@ district_lqas_performance <- function(data,
 
   # Matched geometry + results for the interactive map (tab "Interactive Map"); built from the same join as the static maps
   iv <- tryCatch({
-    jd  <- sf::st_drop_geometry(joined_all)
+    jd  <- if (is.null(joined_all)) joined_attr else sf::st_drop_geometry(joined_all)
     gcol <- function(nm) if (nm %in% names(jd)) jd[[nm]] else rep(NA, nrow(jd))
     rows <- data.frame(
       .fid = jd$.fid, month = as.Date(jd$yearmonth), date = as.Date(jd$round_start_date),
@@ -1459,7 +1472,30 @@ perf_im_range <- function(bb, pad = 0.03) {
   list(x = 1000 * c(bb[["xmin"]] - dx, bb[["xmax"]] + dx), y = 1000 * c(bb[["ymin"]] - dy, bb[["ymax"]] + dy))
 }
 
+# The map only depends on the filters and on the data, so the analysis result (and what is prepared from it) is kept in memory for the next visitor.
+PERF_IM_RES <- new.env(parent = emptyenv())
+PERF_IM_RES_ORDER <- character(0)
+perf_im_res_cached <- function(key, compute, keep = 6L) {
+  r <- PERF_IM_RES[[key]]
+  if (!is.null(r)) return(r)
+  r <- compute()
+  if (!is.null(r)) {
+    r$.im_cache <- new.env(parent = emptyenv())
+    assign(key, r, envir = PERF_IM_RES)
+    PERF_IM_RES_ORDER <<- c(setdiff(PERF_IM_RES_ORDER, key), key)
+    while (length(PERF_IM_RES_ORDER) > keep) { rm(list = PERF_IM_RES_ORDER[1], envir = PERF_IM_RES); PERF_IM_RES_ORDER <<- PERF_IM_RES_ORDER[-1] }
+  }
+  r
+}
+
 perf_im_prepare <- function(res) {
+  if (!is.null(res$.im_cache) && !is.null(res$.im_cache$p)) return(res$.im_cache$p)
+  p <- perf_im_prepare_run(res)
+  if (!is.null(p) && !is.null(res$.im_cache)) res$.im_cache$p <- p
+  p
+}
+
+perf_im_prepare_run <- function(res) {
   iv <- res$iv
   old_s2 <- sf::sf_use_s2(FALSE)          # planar geometry is much faster here and exact enough for drawing
   on.exit(sf::sf_use_s2(old_s2), add = TRUE)
@@ -1548,16 +1584,32 @@ perf_im_prepare <- function(res) {
     out
   }
 
-  cb <- lapply(split(seq_len(nrow(shp)), shp$ADM0_NAME), function(ix) {
-    b <- sf::st_bbox(g[ix])
-    c(b[["xmin"]], b[["ymin"]], b[["xmax"]], b[["ymax"]])
-  })
+  # the box of a country is only worked out when the country is chosen in the zoom list (doing it for every country at the start took about 0.6 s)
+  cty_ix <- split(seq_len(nrow(shp)), shp$ADM0_NAME)
+  cb_cache <- new.env(parent = emptyenv())
+  cb <- function(z) {
+    if (is.null(z) || !(z %in% names(cty_ix))) return(NULL)
+    if (is.null(cb_cache[[z]])) { b <- sf::st_bbox(g[cty_ix[[z]]]); cb_cache[[z]] <- c(b[["xmin"]], b[["ymin"]], b[["xmax"]], b[["ymax"]]) }
+    cb_cache[[z]]
+  }
   list(
     bands = bands, cols = cols, months = months, labels = format(months, "%b %Y"),
     xy = xy_for, cty_path = cty_path, oth_path = oth_path, wsh_path = wsh_path, month_data = month_data,
-    view = iv$view, country_bb = cb, countries = sort(names(cb)),
+    view = iv$view, country_bb = cb, countries = sort(names(cty_ix)),
     fids = shp$.fid, fid_months = unique(rows[, c(".fid", "month")])
   )
+}
+
+# start-up warm-up: prepare the map of the last 12 months once, so the first visitor finds the outlines (and the loaded layers) ready
+perf_im_warm <- function(res) {
+  p <- perf_im_prepare(res)
+  if (is.null(p)) return(invisible(NULL))
+  m <- utils::tail(p$months, 12)
+  f <- unique(p$fid_months$.fid[p$fid_months$month %in% m])
+  idx <- sort(stats::na.omit(match(f, p$fids)))
+  if (length(idx)) invisible(p$xy(idx))
+  invisible(p$month_data(length(p$months)))   # the hover texts of the month that opens first
+  invisible(NULL)
 }
 
 # ---- all months of a period on one picture (for slides): small maps, one per month ----
@@ -1738,7 +1790,7 @@ function init(){
   }
   Shiny.addCustomMessageHandler(\'pim_draw\',function(m){
     if(!build())return;
-    var d=arr(m.paths),n=d.length;
+    var d=m.paths?String(m.paths).split(\'\\n\'):[],n=d.length;
     S.base.setAttribute(\'d\',m.base||\'\');S.out.setAttribute(\'d\',m.base||\'\');S.oth.setAttribute(\'d\',m.oth||\'\');S.ws.setAttribute(\'d\',m.ws||\'\');
     var g=S.gD;while(g.firstChild)g.removeChild(g.firstChild);
     var fr=document.createDocumentFragment();S.els=[];S.f=[];
@@ -1795,6 +1847,13 @@ perf_im_ui <- function() {
   padding:4px 12px; font-size:12px; cursor:pointer; }
 .pim-save:hover { border-color:#14303A; }
 path.pim-d.on:hover { stroke:#14303A; stroke-width:1.3; fill-opacity:.85; }
+body.dark-mode .pim-title { color:#E8EEF2; }
+body.dark-mode .pim-sub, body.dark-mode .pim-note, body.dark-mode .pim-loading { color:#9AA9B1; }
+body.dark-mode .pim-legend { color:#DDE6EA; }
+body.dark-mode .pim-bar { background:#1B2638; }
+body.dark-mode .pim-chips .radio-inline span, body.dark-mode .pim-save { background:#101A2B; border-color:#2C3A4D; color:#C9D4DA; }
+body.dark-mode .pim-chips .radio-inline:has(input:checked) span { background:#E8EEF2; border-color:#E8EEF2; color:#14303A; }
+body.dark-mode .pim-chips .radio-inline span:hover, body.dark-mode .pim-save:hover { border-color:#E8EEF2; }
 "
   shiny::tagList(
     shiny::tags$style(shiny::HTML(css)),
@@ -1953,7 +2012,7 @@ perf_im_server <- function(input, output, session, res_fn, tab_id = NULL, tab_va
 
   # the map is drawn in the browser as one plain SVG (see PERF_IM_JS): about 1000 paths instead of 1000 plotly traces
   view_box <- function(p, z) {
-    bb <- if (!is.null(z) && z %in% names(p$country_bb)) p$country_bb[[z]] else NULL
+    bb <- p$country_bb(z)
     rg <- if (is.null(bb)) perf_im_range(p$view) else perf_im_range(c(xmin = bb[1], ymin = bb[2], xmax = bb[3], ymax = bb[4]), pad = 0.08)
     c(rg$x[1], -rg$y[2], diff(rg$x), diff(rg$y))
   }
@@ -1965,7 +2024,7 @@ perf_im_server <- function(input, output, session, res_fn, tab_id = NULL, tab_va
     z <- shiny::isolate(input$perf_im_zoom)
     session$sendCustomMessage("pim_draw", list(
       base = p$cty_path, oth = p$oth_path, ws = p$wsh_path,
-      paths = as.list(p$xy(idx)), fill = as.list(fill_of(m, idx)), text = as.list(m$text[idx]),
+      paths = paste(p$xy(idx), collapse = "\n"), fill = as.list(fill_of(m, idx)), text = as.list(m$text[idx]),
       vb = as.list(view_box(p, z)), title = format(m$month, "%B %Y"),
       legend = unname(lapply(p$bands, function(b) list(b, p$cols[[b]])))))
   })

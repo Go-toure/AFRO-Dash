@@ -920,19 +920,36 @@ data_completeness <- function(camp, lqas, im) {
   v }
 .DIST_ALIAS <- list(c("FENOARIVOATSINANANA", "FENERIVEEST"), c("FENOARIVOAFOVOANY", "FENOARIVOBE"), c("QUISSAMA", "QUICAMA"), c("NAMIBE", "MOCAMEDES"),
                     c("TCHIKALATCHOLOHAN", "CHICALACHOLOANGA"), c("TCHIKALATCHOLOHANGA", "CHICALACHOLOANGA"))
+# Speed: every name is cut up once (cache), the alias test runs only for names that appear in an alias, and the spelling distance (adist) is computed only when the
+# two names are close enough in length for a score of 0.75 or more to be possible (adist is never smaller than the difference in length). A score below 0.75 never
+# decides anything (matches need 0.82+, the runner-up test only looks 0.04 below the best), so the answers are the same as before, only faster.
+.ALIAS_FLAT <- unique(unlist(.DIST_ALIAS))
+.dinfo_cache <- new.env(hash = TRUE)
+.dinfo <- function(x) {
+  k <- paste0("k", x); v <- .dinfo_cache[[k]]
+  if (is.null(v)) { cx <- gsub(" ", "", x); v <- list(cx = cx, n = nchar(cx), tk = strsplit(x, " ")[[1]]); assign(k, v, envir = .dinfo_cache) }
+  v
+}
 .dscore <- function(va, vb) {
   best <- 0; how <- ""
-  for (x in va) for (y in vb) {
-    cx <- gsub(" ", "", x); cy <- gsub(" ", "", y)
-    if (!nzchar(cx) || !nzchar(cy)) next
-    if (cx == cy) { if (best < 1) { best <- 1; how <- "same name (accents, separators and the bracket ignored)" }; next }
-    if (any(vapply(.DIST_ALIAS, function(p) cx %in% p && cy %in% p, logical(1)))) { if (best < 0.99) { best <- 0.99; how <- "known alternative name" }; next }
-    tx <- strsplit(x, " ")[[1]]; ty <- strsplit(y, " ")[[1]]
-    sc <- 1 - drop(adist(cx, cy)) / max(nchar(cx), nchar(cy)); h <- "similar spelling"
-    sh <- if (length(tx) <= length(ty)) tx else ty; lg <- if (length(tx) <= length(ty)) ty else tx
-    if (nchar(paste(sh, collapse = "")) >= 5 && length(lg) > length(sh) && identical(lg[seq_along(sh)], sh) && sc < 0.92) { sc <- 0.92; h <- "one name contains the other" }
-    if (length(tx) > 1 && length(ty) > 1 && tx[1] == ty[1] && nchar(tx[1]) >= 6 && sc < 0.85) { sc <- 0.85; h <- "same first word" }
-    if (sc > best) { best <- sc; how <- h }
+  for (x in va) {
+    ix <- .dinfo(x); cx <- ix$cx
+    if (!nzchar(cx)) next
+    for (y in vb) {
+      iy <- .dinfo(y); cy <- iy$cx
+      if (!nzchar(cy)) next
+      if (cx == cy) { if (best < 1) { best <- 1; how <- "same name (accents, separators and the bracket ignored)" }; next }
+      if (cx %in% .ALIAS_FLAT && cy %in% .ALIAS_FLAT && any(vapply(.DIST_ALIAS, function(p) cx %in% p && cy %in% p, logical(1)))) { if (best < 0.99) { best <- 0.99; how <- "known alternative name" }; next }
+      tx <- ix$tk; ty <- iy$tk
+      mx <- max(ix$n, iy$n)
+      ub <- 1 - abs(ix$n - iy$n) / mx
+      sc <- if (ub < 0.75) ub else 1 - drop(adist(cx, cy)) / mx
+      h <- "similar spelling"
+      sh <- if (length(tx) <= length(ty)) tx else ty; lg <- if (length(tx) <= length(ty)) ty else tx
+      if (nchar(paste(sh, collapse = "")) >= 5 && length(lg) > length(sh) && identical(lg[seq_along(sh)], sh) && sc < 0.92) { sc <- 0.92; h <- "one name contains the other" }
+      if (length(tx) > 1 && length(ty) > 1 && tx[1] == ty[1] && nchar(tx[1]) >= 6 && sc < 0.85) { sc <- 0.85; h <- "same first word" }
+      if (sc > best) { best <- sc; how <- h }
+    }
   }
   list(score = best, how = how)
 }
