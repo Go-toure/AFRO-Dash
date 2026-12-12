@@ -1388,6 +1388,8 @@ perf_im_hex <- function(x) {
 # request, no WebGL. Coordinates are in thousandths of a degree, rounded to whole numbers (about 100 m): plotly writes
 # a decimal number with 17 digits, an integer with 5, which cuts the size of the figure to a third. The axes are hidden,
 # so the unit does not show anywhere.
+PERF_IM_GEO <- new.env(parent = emptyenv())   # simplified district outlines, kept for the R session
+
 perf_im_xy <- function(g) {
   one <- function(geom) {
     co <- sf::st_coordinates(geom)
@@ -1408,6 +1410,27 @@ perf_im_xy <- function(g) {
 perf_im_lines <- function(g) {
   xy <- perf_im_xy(sf::st_boundary(sf::st_geometry(g)))
   list(x = unlist(lapply(xy, `[[`, "x")), y = unlist(lapply(xy, `[[`, "y")))
+}
+
+# SVG path text of one x / y set (rings separated by NA): first point absolute, the others as small steps from the one before
+# (about half the size of absolute numbers). y is turned over because SVG counts downwards.
+perf_im_path <- function(x, y) {
+  n <- length(x)
+  if (!n) return("")
+  brk <- is.na(x)
+  first <- c(TRUE, brk[-n]) & !brk
+  last <- c(brk[-1], TRUE) & !brk
+  keep <- !brk
+  xi <- as.integer(round(x[keep])); yi <- -as.integer(round(y[keep]))
+  fi <- first[keep]; la <- last[keep]
+  dx <- c(0L, diff(xi)); dy <- c(0L, diff(yi))
+  tok <- ifelse(fi, paste0("M", xi, ",", yi, "l"), paste0(dx, ",", dy, " "))
+  tok <- ifelse(la, paste0(tok, "z"), tok)
+  paste(tok, collapse = "")
+}
+perf_im_path_geo <- function(g) {
+  xy <- perf_im_xy(g)
+  vapply(xy, function(e) perf_im_path(e$x, e$y), character(1))
 }
 
 perf_im_hover <- function(d_month, hist_txt, labels_cols) {
@@ -1451,25 +1474,35 @@ perf_im_prepare <- function(res) {
   shp <- shp[order(shp$.fid), , drop = FALSE]
   fid <- paste0("f", shp$.fid)
 
+  # district outlines are simplified and converted only when they are first needed (the districts of the chosen period) and kept
+  # for the whole R session (PERF_IM_GEO), so a second run, another period or another user does not repeat the work.
   g <- sf::st_geometry(shp)
-  g <- tryCatch(suppressWarnings(sf::st_simplify(g, preserveTopology = TRUE, dTolerance = 0.005)), error = function(e) g)
-  g <- sf::st_make_valid(g)
-  dist_xy <- perf_im_xy(g)
+  gkey <- paste(shp$ADM0_NAME, shp$ADM1_NAME, shp$ADM2_NAME, sep = "|")
+  gkey <- paste0(gkey, "#", stats::ave(seq_along(gkey), gkey, FUN = seq_along), "#", length(g))
+  xy_for <- function(ix) {
+    have <- gkey[ix] %in% ls(PERF_IM_GEO, all.names = TRUE)
+    need <- ix[!have]
+    if (length(need)) {
+      old <- sf::sf_use_s2(FALSE); on.exit(sf::sf_use_s2(old), add = TRUE)
+      gg <- g[need]
+      gg <- tryCatch(suppressWarnings(sf::st_simplify(gg, preserveTopology = TRUE, dTolerance = 0.006)), error = function(e) gg)
+      pth <- perf_im_path_geo(sf::st_make_valid(gg))
+      for (k in seq_along(need)) assign(gkey[need[k]], pth[[k]], envir = PERF_IM_GEO)
+    }
+    unlist(mget(gkey[ix], envir = PERF_IM_GEO), use.names = FALSE)
+  }
 
   cg  <- sf::st_geometry(iv$countries)
   cg  <- tryCatch(suppressWarnings(sf::st_simplify(cg, preserveTopology = TRUE, dTolerance = 0.01)), error = function(e) cg)
   cg  <- sf::st_make_valid(cg)
-  cty_xy <- perf_im_xy(cg)
-  cty_x <- unlist(lapply(cty_xy, `[[`, "x")); cty_y <- unlist(lapply(cty_xy, `[[`, "y"))
-  ln  <- perf_im_lines(cg)
-  ctx_xy <- function(layer) {
-    if (is.null(layer) || !nrow(layer)) return(NULL)
+  cty_path <- paste(perf_im_path_geo(cg), collapse = "")
+  ctx_path <- function(layer) {
+    if (is.null(layer) || !nrow(layer)) return("")
     gg <- sf::st_geometry(layer)
     gg <- tryCatch(suppressWarnings(sf::st_simplify(gg, preserveTopology = TRUE, dTolerance = 0.02)), error = function(e) gg)
-    xy <- perf_im_xy(sf::st_make_valid(gg))
-    list(x = unlist(lapply(xy, `[[`, "x")), y = unlist(lapply(xy, `[[`, "y")))
+    paste(perf_im_path_geo(sf::st_make_valid(gg)), collapse = "")
   }
-  oth <- ctx_xy(iv$others); wsh <- ctx_xy(iv$disputed)
+  oth_path <- ctx_path(iv$others); wsh_path <- ctx_path(iv$disputed)
 
   # one row per district and month in the hover; result of every month as a short history
   rows$key <- paste(rows$.fid, format(rows$month))
@@ -1516,12 +1549,12 @@ perf_im_prepare <- function(res) {
   }
 
   cb <- lapply(split(seq_len(nrow(shp)), shp$ADM0_NAME), function(ix) {
-    xs <- unlist(lapply(dist_xy[ix], `[[`, "x")); ys <- unlist(lapply(dist_xy[ix], `[[`, "y"))
-    c(min(xs, na.rm = TRUE), min(ys, na.rm = TRUE), max(xs, na.rm = TRUE), max(ys, na.rm = TRUE)) / 1000
+    b <- sf::st_bbox(g[ix])
+    c(b[["xmin"]], b[["ymin"]], b[["xmax"]], b[["ymax"]])
   })
   list(
     bands = bands, cols = cols, months = months, labels = format(months, "%b %Y"),
-    dist_xy = dist_xy, cty_x = cty_x, cty_y = cty_y, ln = ln, oth = oth, wsh = wsh, month_data = month_data,
+    xy = xy_for, cty_path = cty_path, oth_path = oth_path, wsh_path = wsh_path, month_data = month_data,
     view = iv$view, country_bb = cb, countries = sort(names(cb)),
     fids = shp$.fid, fid_months = unique(rows[, c(".fid", "month")])
   )
@@ -1615,6 +1648,124 @@ perf_im_grid_plot <- function(res, months_sel, max_months = 24L) {
     )
 }
 
+PERF_IM_JS <- '
+(function(){
+function init(){
+  if(!window.Shiny||!window.jQuery){setTimeout(init,40);return;}
+  var NS=\'http://www.w3.org/2000/svg\';
+  var S={svg:null,root:null,vb:null,vb0:null,els:[],f:[],text:[],title:\'\',legend:[],raf:0,pend:null,drag:null};
+  function mk(n,a){var e=document.createElementNS(NS,n);for(var k in a){e.setAttribute(k,a[k]);}return e;}
+  function arr(x){return x==null?[]:[].concat(x);}
+  function num(x){return arr(x).map(Number);}
+  function setVB(v){S.vb=v;S.svg.setAttribute(\'viewBox\',v.join(\' \'));}
+  function queue(v){S.pend=v;if(S.raf)return;S.raf=requestAnimationFrame(function(){S.raf=0;if(S.pend)setVB(S.pend);S.pend=null;});}
+  function hide(){S.tip.style.display=\'none\';}
+  function zoomAt(cx,cy,f){
+    var s=S.svg,pt=s.createSVGPoint();pt.x=cx;pt.y=cy;
+    var p=pt.matrixTransform(s.getScreenCTM().inverse());
+    var v=(S.pend||S.vb).slice();
+    var nw=v[2]*f;if(nw>S.vb0[2]*4||nw<S.vb0[2]/300)return;
+    v[0]=p.x-(p.x-v[0])*f;v[1]=p.y-(p.y-v[1])*f;v[2]=nw;v[3]=v[3]*f;queue(v);
+  }
+  function save(){
+    var root=S.root,r=root.getBoundingClientRect(),W=Math.round(r.width),H=Math.round(r.height);
+    if(!W||!H)return;
+    var c=S.svg.cloneNode(true);
+    c.setAttribute(\'xmlns\',NS);c.setAttribute(\'width\',W);c.setAttribute(\'height\',H);c.removeAttribute(\'style\');
+    var img=new Image();
+    img.onload=function(){
+      var k=2,cv=document.createElement(\'canvas\');cv.width=W*k;cv.height=H*k;
+      var x=cv.getContext(\'2d\');x.fillStyle=\'#ffffff\';x.fillRect(0,0,cv.width,cv.height);
+      x.drawImage(img,0,0,cv.width,cv.height);x.scale(k,k);
+      x.fillStyle=\'#14303A\';x.font=\'bold 22px sans-serif\';x.fillText(S.title||\'\',14,30);
+      x.font=\'13px sans-serif\';var px=14;
+      S.legend.forEach(function(l){x.fillStyle=l[1];x.fillRect(px,42,11,11);x.fillStyle=\'#14303A\';x.fillText(l[0],px+16,52);px+=x.measureText(l[0]).width+36;});
+      cv.toBlob(function(b){var a=document.createElement(\'a\');a.href=URL.createObjectURL(b);a.download=\'lqas_district_map.png\';document.body.appendChild(a);a.click();a.remove();},\'image/png\');
+    };
+    img.src=\'data:image/svg+xml;charset=utf-8,\'+encodeURIComponent(new XMLSerializer().serializeToString(c));
+  }
+  function build(){
+    var root=document.getElementById(\'perf_im_map\');if(!root)return false;
+    if(S.svg&&root.contains(S.svg))return true;
+    root.innerHTML=\'\';S.root=root;
+    var s=mk(\'svg\',{preserveAspectRatio:\'xMidYMid meet\'});
+    s.style.width=\'100%\';s.style.height=\'100%\';s.style.display=\'block\';s.style.cursor=\'grab\';
+    S.base=mk(\'path\',{fill:\'#F5F7F9\',stroke:\'#FFFFFF\',\'stroke-width\':\'0.8\',\'fill-rule\':\'evenodd\',\'vector-effect\':\'non-scaling-stroke\'});
+    S.gD=mk(\'g\',{});
+    S.out=mk(\'path\',{fill:\'none\',stroke:\'#5A6B74\',\'stroke-width\':\'0.9\',\'fill-rule\':\'evenodd\',\'vector-effect\':\'non-scaling-stroke\',\'pointer-events\':\'none\'});
+    S.oth=mk(\'path\',{fill:\'#EEF1F4\',stroke:\'#B9C2C8\',\'stroke-width\':\'0.6\',\'fill-rule\':\'evenodd\',\'vector-effect\':\'non-scaling-stroke\',\'pointer-events\':\'none\'});
+    S.ws=mk(\'path\',{fill:\'#4D4D4D\',stroke:\'#595959\',\'stroke-width\':\'0.6\',\'fill-rule\':\'evenodd\',\'vector-effect\':\'non-scaling-stroke\',\'pointer-events\':\'none\'});
+    [S.base,S.gD,S.out,S.oth,S.ws].forEach(function(e){s.appendChild(e);});
+    S.base.setAttribute(\'pointer-events\',\'none\');
+    root.appendChild(s);S.svg=s;
+    S.tip=document.createElement(\'div\');S.tip.className=\'pim-tip\';root.appendChild(S.tip);
+    var b=document.createElement(\'button\');b.type=\'button\';b.className=\'pim-save\';b.textContent=\'Save picture\';b.onclick=save;root.appendChild(b);
+    s.addEventListener(\'mousemove\',function(e){
+      if(S.drag){hide();return;}
+      var i=e.target.getAttribute&&e.target.getAttribute(\'data-i\');
+      if(i===null||i===undefined||!S.text[+i]){hide();return;}
+      var t=S.tip;t.innerHTML=S.text[+i];t.style.display=\'block\';
+      var r=root.getBoundingClientRect(),x=e.clientX-r.left+14,y=e.clientY-r.top+14,w=t.offsetWidth,h=t.offsetHeight;
+      if(x+w>r.width)x=Math.max(0,e.clientX-r.left-w-14);
+      if(y+h>r.height)y=Math.max(0,e.clientY-r.top-h-14);
+      t.style.left=x+\'px\';t.style.top=y+\'px\';
+    });
+    s.addEventListener(\'mouseleave\',hide);
+    s.addEventListener(\'wheel\',function(e){
+      e.preventDefault();var dy=e.deltaY*(e.deltaMode===1?33:1);
+      zoomAt(e.clientX,e.clientY,Math.exp(Math.max(-300,Math.min(300,dy))*0.0015));
+    },{passive:false});
+    s.addEventListener(\'mousedown\',function(e){if(e.button!==0)return;S.drag={x:e.clientX,y:e.clientY,vb:(S.pend||S.vb).slice()};s.style.cursor=\'grabbing\';e.preventDefault();});
+    window.addEventListener(\'mouseup\',function(){if(S.drag){S.drag=null;if(S.svg)S.svg.style.cursor=\'grab\';}});
+    window.addEventListener(\'mousemove\',function(e){
+      if(!S.drag)return;
+      var r=S.svg.getBoundingClientRect(),v=S.drag.vb.slice(),upp=Math.max(v[2]/r.width,v[3]/r.height);
+      v[0]=S.drag.vb[0]-(e.clientX-S.drag.x)*upp;v[1]=S.drag.vb[1]-(e.clientY-S.drag.y)*upp;queue(v);
+    });
+    s.addEventListener(\'dblclick\',function(){if(S.vb0)queue(S.vb0.slice());});
+    return true;
+  }
+  function paint(fill,text){
+    var els=S.els,n=els.length;
+    for(var i=0;i<n;i++){
+      var f=fill[i]||\'\',e=els[i];
+      if(S.f[i]===f)continue;
+      S.f[i]=f;
+      if(f){e.setAttribute(\'fill\',f);e.setAttribute(\'stroke\',\'#FFFFFF\');e.setAttribute(\'class\',\'pim-d on\');e.removeAttribute(\'pointer-events\');}
+      else{e.setAttribute(\'fill\',\'none\');e.setAttribute(\'stroke\',\'none\');e.setAttribute(\'class\',\'pim-d off\');e.setAttribute(\'pointer-events\',\'none\');}
+    }
+    S.text=text;
+  }
+  Shiny.addCustomMessageHandler(\'pim_draw\',function(m){
+    if(!build())return;
+    var d=arr(m.paths),n=d.length;
+    S.base.setAttribute(\'d\',m.base||\'\');S.out.setAttribute(\'d\',m.base||\'\');S.oth.setAttribute(\'d\',m.oth||\'\');S.ws.setAttribute(\'d\',m.ws||\'\');
+    var g=S.gD;while(g.firstChild)g.removeChild(g.firstChild);
+    var fr=document.createDocumentFragment();S.els=[];S.f=[];
+    for(var i=0;i<n;i++){
+      var p=mk(\'path\',{d:d[i],\'data-i\':i,\'fill-rule\':\'evenodd\',\'stroke-width\':\'0.4\',\'vector-effect\':\'non-scaling-stroke\',\'fill\':\'none\',\'stroke\':\'none\'});
+      S.els.push(p);fr.appendChild(p);
+    }
+    g.appendChild(fr);
+    S.legend=arr(m.legend).map(function(l){return [l[0],l[1]];});
+    S.title=m.title||\'\';
+    paint(arr(m.fill),arr(m.text));
+    S.vb0=num(m.vb);setVB(S.vb0.slice());hide();
+  });
+  Shiny.addCustomMessageHandler(\'pim_colors\',function(m){
+    if(!S.svg)return;
+    var f=arr(m.fill);if(f.length!==S.els.length)return;
+    S.title=m.title||S.title;paint(f,arr(m.text));
+  });
+  Shiny.addCustomMessageHandler(\'pim_view\',function(m){
+    if(!S.svg)return;
+    S.vb0=num(m.vb);queue(S.vb0.slice());
+  });
+}
+init();
+})();
+'
+
 perf_im_ui <- function() {
   css <- "
 .pim-wrap { padding: 4px 2px 10px 2px; }
@@ -1636,9 +1787,18 @@ perf_im_ui <- function() {
 .pim-play { border-radius:999px !important; padding:5px 16px !important; font-weight:600; }
 .pim-period .selectize-input, .pim-zoom .selectize-input { min-height: 30px; padding: 4px 8px; }
 .pim-note { color:#8A979E; font-size:12px; margin-top:4px; }
+.pim-map { position:relative; height:640px; width:100%; overflow:hidden; }
+.pim-loading { padding:30px; color:#6B7A82; font-size:14px; }
+.pim-tip { position:absolute; display:none; pointer-events:none; background:#fff; border:1px solid #D5DCE1; border-radius:6px; padding:7px 10px;
+  font-size:12.5px; color:#14303A; box-shadow:0 2px 8px rgba(0,0,0,.12); z-index:5; line-height:1.35; white-space:nowrap; text-align:left; }
+.pim-save { position:absolute; top:6px; right:6px; z-index:4; border:1px solid #D5DCE1; background:#fff; color:#33454E; border-radius:999px;
+  padding:4px 12px; font-size:12px; cursor:pointer; }
+.pim-save:hover { border-color:#14303A; }
+path.pim-d.on:hover { stroke:#14303A; stroke-width:1.3; fill-opacity:.85; }
 "
   shiny::tagList(
     shiny::tags$style(shiny::HTML(css)),
+    shiny::tags$script(shiny::HTML(PERF_IM_JS)),
     shiny::div(class = "pim-wrap",
       shiny::div(class = "pim-controls",
         shiny::div(class = "pim-chips", shiny::radioButtons("perf_im_view", NULL, choices = c("One map" = "single", "All maps" = "grid"), inline = TRUE)),
@@ -1654,9 +1814,9 @@ perf_im_ui <- function() {
           shiny::div(class = "pim-zoom", style = "min-width:190px;",
                      shiny::selectInput("perf_im_zoom", NULL, choices = "All countries", width = "210px"))
         ),
-        plotly::plotlyOutput("perf_im_map", height = "640px"),
+        shiny::div(id = "perf_im_map", class = "pim-map", shiny::div(class = "pim-loading", "Loading the map ...")),
         shiny::div(class = "pim-note",
-                   "Hover a district for its details. Scroll to zoom, drag to pan, double-click to reset. The camera icon saves a picture of the current view.")
+                   "Hover a district for its details. Scroll to zoom, drag to pan, double-click to reset. \"Save picture\" saves the current view.")
       ),
       shiny::conditionalPanel("input.perf_im_view == 'grid'",
         shiny::plotOutput("perf_im_grid", height = "auto"),
@@ -1791,43 +1951,24 @@ perf_im_server <- function(input, output, session, res_fn, tab_id = NULL, tab_va
     sort(stats::na.omit(match(f, p$fids)))
   })
 
-  # shinyRenderWidget instead of renderPlotly: renderPlotly would run plotly_build() a second time over every trace (seconds for ~1800 districts)
-  output$perf_im_map <- htmlwidgets::shinyRenderWidget({
-    p <- prep(); shiny::req(p)
-    m <- p$month_data(shiny::isolate(cur()))
-    idx <- dsel()
-    z <- shiny::isolate(input$perf_im_zoom)
+  # the map is drawn in the browser as one plain SVG (see PERF_IM_JS): about 1000 paths instead of 1000 plotly traces
+  view_box <- function(p, z) {
     bb <- if (!is.null(z) && z %in% names(p$country_bb)) p$country_bb[[z]] else NULL
     rg <- if (is.null(bb)) perf_im_range(p$view) else perf_im_range(c(xmin = bb[1], ymin = bb[2], xmax = bb[3], ymax = bb[4]), pad = 0.08)
-    n <- length(idx)
-    hl <- list(bgcolor = "#FFFFFF", bordercolor = "#D5DCE1", align = "left", font = list(color = "#14303A", size = 12.5))
-    tr <- vector("list", n + 2L)
-    tr[[1]] <- list(type = "scatter", mode = "lines", x = p$cty_x, y = p$cty_y, fill = "toself", fillcolor = "#F5F7F9",
-                    line = list(color = "#FFFFFF", width = 0.8), hoverinfo = "skip", showlegend = FALSE, name = "base")
-    for (k in seq_len(n)) {
-      i <- idx[k]
-      tr[[k + 1L]] <- list(type = "scatter", mode = "lines", x = p$dist_xy[[i]]$x, y = p$dist_xy[[i]]$y, fill = "toself",
-                           fillcolor = m$fill[i], line = list(color = m$line[i], width = 0.4), hoveron = "fills",
-                           hoverinfo = m$hover[i], text = m$text[i], hoverlabel = hl, showlegend = FALSE, name = "")
-    }
-    tr[[n + 2L]] <- list(type = "scatter", mode = "lines", x = p$ln$x, y = p$ln$y, line = list(color = "#5A6B74", width = 0.9),
-                         hoverinfo = "skip", showlegend = FALSE, name = "borders")
-    if (!is.null(p$oth)) tr[[length(tr) + 1L]] <- list(type = "scatter", mode = "lines", x = p$oth$x, y = p$oth$y, fill = "toself", fillcolor = "#EEF1F4",
-                    line = list(color = "#B9C2C8", width = 0.6), hoverinfo = "skip", showlegend = FALSE, name = "other countries")
-    if (!is.null(p$wsh)) tr[[length(tr) + 1L]] <- list(type = "scatter", mode = "lines", x = p$wsh$x, y = p$wsh$y, fill = "toself", fillcolor = "#4D4D4D",
-                    line = list(color = "#595959", width = 0.6), hoverinfo = "skip", showlegend = FALSE, name = "Western Sahara")
-    w <- plotly::plot_ly()
-    w <- plotly::plotly_build(w)
-    w$x$data <- tr
-    w <- plotly::layout(w,
-      xaxis = list(visible = FALSE, range = rg$x, fixedrange = FALSE, constrain = "domain"),
-      yaxis = list(visible = FALSE, range = rg$y, fixedrange = FALSE, scaleanchor = "x", scaleratio = 1, constrain = "domain"),
-      margin = list(l = 0, r = 0, t = 0, b = 0), paper_bgcolor = "rgba(0,0,0,0)", plot_bgcolor = "rgba(0,0,0,0)",
-      dragmode = "pan", showlegend = FALSE, hovermode = "closest")
-    plotly::config(w, displaylogo = FALSE, scrollZoom = TRUE,
-                   modeBarButtonsToRemove = c("select2d", "lasso2d", "toggleSpikelines", "hoverClosestCartesian", "hoverCompareCartesian"),
-                   toImageButtonOptions = list(format = "png", filename = "lqas_district_map", scale = 2))
-  }, plotly::plotlyOutput, environment(), FALSE)
+    c(rg$x[1], -rg$y[2], diff(rg$x), diff(rg$y))
+  }
+  fill_of <- function(m, idx) ifelse(m$hover[idx] == "text", m$fill[idx], "")
+  shiny::observe({
+    p <- prep(); shiny::req(p)
+    idx <- dsel()
+    m <- p$month_data(shiny::isolate(cur()))
+    z <- shiny::isolate(input$perf_im_zoom)
+    session$sendCustomMessage("pim_draw", list(
+      base = p$cty_path, oth = p$oth_path, ws = p$wsh_path,
+      paths = as.list(p$xy(idx)), fill = as.list(fill_of(m, idx)), text = as.list(m$text[idx]),
+      vb = as.list(view_box(p, z)), title = format(m$month, "%B %Y"),
+      legend = unname(lapply(p$bands, function(b) list(b, p$cols[[b]])))))
+  })
 
   # all months of the period as one picture (the same picture is what the download saves)
   grid_months <- shiny::reactive({
@@ -1863,22 +2004,13 @@ perf_im_server <- function(input, output, session, res_fn, tab_id = NULL, tab_va
   # month change: only the colours and texts are swapped, so the zoom the user chose is kept
   shiny::observe({
     p <- prep(); shiny::req(p)
-    i <- cur()
-    m <- p$month_data(i)
+    m <- p$month_data(cur())
     idx <- dsel()
-    n <- length(idx)
-    proxy <- plotly::plotlyProxy("perf_im_map", session)
-    plotly::plotlyProxyInvoke(proxy, "restyle",
-      list(fillcolor = as.list(m$fill[idx]), "line.color" = as.list(m$line[idx]), text = as.list(m$text[idx]), hoverinfo = as.list(m$hover[idx])),
-      as.list(seq_len(n)))
+    session$sendCustomMessage("pim_colors", list(fill = as.list(fill_of(m, idx)), text = as.list(m$text[idx]), title = format(m$month, "%B %Y")))
   })
 
   shiny::observeEvent(input$perf_im_zoom, {
     p <- prep(); shiny::req(p)
-    z <- input$perf_im_zoom
-    bb <- if (!is.null(z) && z %in% names(p$country_bb)) p$country_bb[[z]] else NULL
-    rg <- if (is.null(bb)) perf_im_range(p$view) else perf_im_range(c(xmin = bb[1], ymin = bb[2], xmax = bb[3], ymax = bb[4]), pad = 0.08)
-    plotly::plotlyProxyInvoke(plotly::plotlyProxy("perf_im_map", session), "relayout",
-                              list(xaxis.range = as.list(rg$x), yaxis.range = as.list(rg$y)))
+    session$sendCustomMessage("pim_view", list(vb = as.list(view_box(p, input$perf_im_zoom))))
   }, ignoreInit = TRUE)
 }

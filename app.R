@@ -10831,16 +10831,49 @@ server <- function(input, output, session) {
     district_perf_analysis()$multiplot
   })
   # Interactive map of the same results (defined in district_performance_optimized.R); prepared only when its tab is opened
-  # Interactive Map: same settings as the last run, but over every month in the data (the period is chosen on the map itself)
+  # Interactive Map: loads by itself when the page is open (no need to run the analysis), from the geography and status filters
+  # on the left, over every month in the data; the period is chosen on the map itself. Changing a filter reloads it.
+  perf_im_filters <- reactive({
+    nz <- function(x) if (!is.null(x) && length(x) > 0 && !all(x == "")) x else NULL
+    st <- if (is.null(input$perf_status_filter)) character(0) else input$perf_status_filter
+    never_high  <- "never_high" %in% st
+    always_high <- "always_high" %in% st
+    if (never_high && always_high) never_high <- FALSE
+    list(
+      block      = if (is.null(input$perf_block)) "All" else input$perf_block,
+      countries  = nz(input$perf_countries),
+      provinces  = nz(input$perf_provinces),
+      districts  = nz(input$perf_districts),
+      never_high = never_high,
+      always_high = always_high,
+      block_type = if (is.null(input$perf_block_type)) "afro" else input$perf_block_type
+    )
+  }) |> debounce(700)
+
   perf_full_res <- reactive({
-    req(identical(input$perf_tabs, "perf_interactive"))
-    fa <- perf_last_args()
-    req(fa)
-    for (nm in c("x_months", "year_selection", "year_filter", "month_filter", "last_data_months")) fa[nm] <- list(NULL)
-    fa$interactive_only <- TRUE   # only the district results are needed: skips the static maps, heatmap and tables
-    withProgress(message = "Preparing the interactive map", value = 0.4, {
+    req(identical(input$tabs, "district_perf"), identical(input$district_subtabs, "district_main"),
+        identical(input$perf_tabs, "perf_interactive"))
+    req(dat)
+    f <- perf_im_filters()
+    withProgress(message = "Loading the interactive map", value = 0.4, {
       tryCatch(
-        do.call(district_lqas_performance, fa),
+        district_lqas_performance(
+          data = dat,
+          block_selection    = if (!identical(f$block, "All")) f$block else NULL,
+          country_selection  = f$countries,
+          province_selection = f$provinces,
+          district_selection = f$districts,
+          never_high_performing  = if (isTRUE(f$never_high)) TRUE else NULL,
+          always_high_performing = if (isTRUE(f$always_high)) TRUE else NULL,
+          afro_blocks = afro_blocks,
+          ist_blocks = ist_blocks,
+          block_type = f$block_type,
+          all_countries = all_countries,
+          all_provinces = all_provinces,
+          all_districts = all_districts,
+          ambiguous_district_pairs = AMBIGUOUS_DISTRICT_PAIRS,
+          interactive_only = TRUE
+        ),
         error = function(e) {
           showNotification(paste0("Interactive Map failed: ", e$message), type = "error", duration = 12)
           NULL
