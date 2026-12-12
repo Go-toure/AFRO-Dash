@@ -789,6 +789,13 @@ district_lqas_performance <- function(data,
     ar      <- as.numeric(sf::st_area(parts))
     keep    <- ar >= 0.0005 * sum(ar)
     bb      <- sf::st_bbox(parts[keep])
+    # island countries (Mauritius, Seychelles, Comoros, Cabo Verde, Sao Tome...) are far smaller than the 0.05% cut-off: keep the main polygon of every country of the map
+    cp  <- suppressWarnings(sf::st_cast(sf::st_make_valid(country_layer[, "ADM0_NAME"]), "POLYGON"))
+    cpa <- as.numeric(sf::st_area(cp))
+    big <- as.logical(stats::ave(cpa, cp$ADM0_NAME, FUN = function(z) z == max(z)))
+    cb2 <- sf::st_bbox(cp[big, ])
+    bb[c("xmin", "ymin")] <- pmin(bb[c("xmin", "ymin")], cb2[c("xmin", "ymin")])
+    bb[c("xmax", "ymax")] <- pmax(bb[c("xmax", "ymax")], cb2[c("xmax", "ymax")])
     if (nrow(joined_all) > 0) {
       db <- sf::st_bbox(joined_all)
       bb[c("xmin", "ymin")] <- pmin(bb[c("xmin", "ymin")], db[c("xmin", "ymin")])
@@ -1535,9 +1542,9 @@ perf_im_grid_plot <- function(res, months_sel, max_months = 24L) {
     geometry = g[match(last$.fid, shp$.fid)]
   )
 
-  bb <- sf::st_bbox(pd)
-  padx <- (bb[["xmax"]] - bb[["xmin"]]) * 0.04; pady <- (bb[["ymax"]] - bb[["ymin"]]) * 0.04
-  xl <- c(bb[["xmin"]] - padx, bb[["xmax"]] + padx); yl <- c(bb[["ymin"]] - pady, bb[["ymax"]] + pady)
+  # same frame as the single map: every country of the block is inside it (islands too), whatever the period
+  bb <- if (!is.null(iv$view)) iv$view else sf::st_bbox(pd)
+  xl <- c(bb[["xmin"]], bb[["xmax"]]); yl <- c(bb[["ymin"]], bb[["ymax"]])
   asp <- diff(xl) / diff(yl)
   nc <- perf_im_grid_ncol(n, asp)
 
