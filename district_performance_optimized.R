@@ -1497,7 +1497,7 @@ perf_im_ui <- function() {
 .pim-chips .radio-inline span:hover { border-color:#14303A; }
 .pim-chips .radio-inline:has(input:checked) span { background:#14303A; border-color:#14303A; color:#fff; font-weight:600; }
 .pim-play { border-radius:999px !important; padding:5px 16px !important; font-weight:600; }
-.pim-zoom .selectize-input { min-height: 30px; padding: 4px 8px; }
+.pim-period .selectize-input, .pim-zoom .selectize-input { min-height: 30px; padding: 4px 8px; }
 .pim-note { color:#8A979E; font-size:12px; margin-top:4px; }
 "
   shiny::tagList(
@@ -1507,6 +1507,8 @@ perf_im_ui <- function() {
       shiny::uiOutput("perf_im_bar"),
       shiny::div(class = "pim-controls",
         shiny::actionButton("perf_im_play", "Check", icon = shiny::icon("play"), class = "btn btn-default pim-play"),
+        shiny::div(class = "pim-period", style = "min-width:170px;",
+                   shiny::selectInput("perf_im_period", NULL, choices = c("All months" = "all"), width = "190px")),
         shiny::div(class = "pim-chips", shiny::radioButtons("perf_im_month", NULL, choices = c("..." = "1"), inline = TRUE)),
         shiny::div(class = "pim-zoom", style = "min-width:190px;",
                    shiny::selectInput("perf_im_zoom", NULL, choices = "All countries", width = "210px"))
@@ -1530,20 +1532,49 @@ perf_im_server <- function(input, output, session, res_fn, tab_id = NULL, tab_va
     p
   })
 
+  # period choices follow the months that the analysis returned (what the filters on the left selected)
   shiny::observeEvent(prep(), {
     p <- prep()
     playing(FALSE)
     shiny::updateActionButton(session, "perf_im_play", label = "Check", icon = shiny::icon("play"))
     if (is.null(p)) return()
-    shiny::updateRadioButtons(session, "perf_im_month", choices = stats::setNames(seq_along(p$months), p$labels),
-                              selected = length(p$months), inline = TRUE)
+    n <- length(p$months)
+    ch <- c(stats::setNames("all", if (n > 1) paste0("All months (", n, ")") else "All months"))
+    for (k in c(3L, 6L, 12L)) if (n > k) ch <- c(ch, stats::setNames(paste0("l", k), paste0("Last ", k, " months")))
+    yrs <- sort(unique(format(p$months, "%Y")), decreasing = TRUE)
+    if (length(yrs) > 1) ch <- c(ch, stats::setNames(paste0("y", yrs), paste("Year", yrs)))
+    shiny::updateSelectInput(session, "perf_im_period", choices = ch, selected = "all")
     shiny::updateSelectInput(session, "perf_im_zoom", choices = c("All countries", p$countries), selected = "All countries")
   }, ignoreNULL = FALSE)
 
+  # positions (in p$months) of the months inside the chosen period
+  vis <- shiny::reactive({
+    p <- prep(); shiny::req(p)
+    n <- length(p$months)
+    per <- input$perf_im_period
+    if (is.null(per) || !nzchar(per)) per <- "all"
+    idx <- seq_len(n)
+    if (grepl("^l[0-9]+$", per)) {
+      k <- as.integer(sub("^l", "", per)); idx <- utils::tail(idx, k)
+    } else if (grepl("^y[0-9]{4}$", per)) {
+      w <- which(format(p$months, "%Y") == sub("^y", "", per))
+      if (length(w)) idx <- w
+    }
+    idx
+  })
+
+  shiny::observe({
+    p <- prep(); shiny::req(p)
+    v <- vis()
+    shiny::updateRadioButtons(session, "perf_im_month", choices = stats::setNames(v, p$labels[v]),
+                              selected = max(v), inline = TRUE)
+  })
+
   cur <- shiny::reactive({
     p <- prep(); shiny::req(p)
+    v <- vis()
     i <- suppressWarnings(as.integer(input$perf_im_month))
-    if (length(i) != 1 || is.na(i) || i < 1 || i > length(p$months)) i <- length(p$months)
+    if (length(i) != 1 || is.na(i) || !(i %in% v)) i <- max(v)
     i
   })
 
@@ -1554,7 +1585,7 @@ perf_im_server <- function(input, output, session, res_fn, tab_id = NULL, tab_va
       playing(FALSE)
       shiny::updateActionButton(session, "perf_im_play", label = "Check", icon = shiny::icon("play"))
     } else {
-      if (cur() >= length(p$months)) shiny::updateRadioButtons(session, "perf_im_month", selected = 1)
+      if (cur() >= max(vis())) shiny::updateRadioButtons(session, "perf_im_month", selected = min(vis()))
       playing(TRUE)
       shiny::updateActionButton(session, "perf_im_play", label = "Pause", icon = shiny::icon("pause"))
     }
@@ -1564,11 +1595,12 @@ perf_im_server <- function(input, output, session, res_fn, tab_id = NULL, tab_va
     shiny::invalidateLater(1600, session)
     p <- shiny::isolate(prep()); i <- shiny::isolate(cur())
     if (is.null(p)) return()
-    if (i >= length(p$months)) {
+    v <- shiny::isolate(vis())
+    if (i >= max(v)) {
       playing(FALSE)
       shiny::updateActionButton(session, "perf_im_play", label = "Check", icon = shiny::icon("play"))
     } else if (i >= 1) {
-      shiny::updateRadioButtons(session, "perf_im_month", selected = i + 1)
+      shiny::updateRadioButtons(session, "perf_im_month", selected = v[which(v > i)[1]])
     }
   })
 
