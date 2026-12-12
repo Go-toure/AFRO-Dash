@@ -713,11 +713,15 @@ district_lqas_performance <- function(data,
   # Lesotho, ...). When one block is selected, its full definition (.blocks_raw, saved by app.R before the trim)
   # is drawn as well, in grey where there is nothing to show. Data and district matching are not affected.
   map_countries <- block_countries
-  if (identical(block_type, "afro") && !is.null(block_selection) && !identical(block_selection, "All") &&
-      (is.null(country_selection) || length(country_selection) == 0)) {
+  if (identical(block_type, "afro") && (is.null(country_selection) || length(country_selection) == 0)) {
     raw_blocks <- get0(".blocks_raw", envir = globalenv(), inherits = FALSE)
-    if (is.list(raw_blocks) && block_selection %in% names(raw_blocks)) {
-      map_countries <- base::union(block_countries, raw_blocks[[block_selection]])
+    if (is.list(raw_blocks)) {
+      if (!is.null(block_selection) && !identical(block_selection, "All")) {
+        if (block_selection %in% names(raw_blocks)) map_countries <- base::union(block_countries, raw_blocks[[block_selection]])
+      } else {
+        # whole region: every country of every block
+        map_countries <- base::union(block_countries, unlist(raw_blocks, use.names = FALSE))
+      }
     }
   }
 
