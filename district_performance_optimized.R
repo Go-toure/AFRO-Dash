@@ -767,6 +767,23 @@ district_lqas_performance <- function(data,
     dplyr::filter(!is.na(performance))
   joined_by_month <- if (nrow(joined_all) > 0) split(joined_all, joined_all$yearmonth) else list()
 
+  # Map extent: the main land masses of the layer plus every district that has data, so a far-away islet
+  # (Seychelles, Mauritius, ...) no longer shrinks every map and leaves blank bands around it.
+  view_bb <- tryCatch({
+    base_sf <- if (isTRUE(show_africa_bg) && !is.null(Africa)) Africa else country_layer
+    parts   <- suppressWarnings(sf::st_cast(sf::st_make_valid(sf::st_geometry(base_sf)), "POLYGON"))
+    ar      <- as.numeric(sf::st_area(parts))
+    keep    <- ar >= 0.0005 * sum(ar)
+    bb      <- sf::st_bbox(parts[keep])
+    if (nrow(joined_all) > 0) {
+      db <- sf::st_bbox(joined_all)
+      bb[c("xmin", "ymin")] <- pmin(bb[c("xmin", "ymin")], db[c("xmin", "ymin")])
+      bb[c("xmax", "ymax")] <- pmax(bb[c("xmax", "ymax")], db[c("xmax", "ymax")])
+    }
+    padx <- 0.02 * (bb[["xmax"]] - bb[["xmin"]]); pady <- 0.02 * (bb[["ymax"]] - bb[["ymin"]])
+    c(xmin = bb[["xmin"]] - padx, xmax = bb[["xmax"]] + padx, ymin = bb[["ymin"]] - pady, ymax = bb[["ymax"]] + pady)
+  }, error = function(e) NULL)
+
   for (sel_date in unique_months) {
 
     sel_date <- as.Date(sel_date)
@@ -807,64 +824,104 @@ district_lqas_performance <- function(data,
       dplyr::mutate(label = paste0(performance, " (", count, ")")) |>
       dplyr::pull(label, name = performance)
     
+    # ---- Modern look ----------------------------------------------------------------------------------
+    # Soft neutral base, one colour per LQAS band (LQAS_PERF_COLS, same as the stacked bars), hairline white
+    # district borders, month title + one-line summary on the left, a bar of district counts under each map
+    # and ONE shared legend for the whole figure (collected in the multiplot below).
+    cnt_by_band <- stats::setNames(rep(0L, length(LQAS_PERF_BANDS)), LQAS_PERF_BANDS)
+    cnt_by_band[as.character(district_counts$performance)] <- as.integer(district_counts$count)
+    n_dist    <- sum(cnt_by_band)
+    pct_high  <- if (n_dist > 0) round(100 * cnt_by_band[["high"]] / n_dist) else 0
+    panel_sub <- paste0(format(n_dist, big.mark = ","), " districts  ·  ", pct_high, "% high")
+
     base_map <- ggplot2::ggplot()
-    
+
     if (isTRUE(show_africa_bg) && !is.null(AFRO_layer) && !is.null(Africa)) {
       base_map <- base_map +
-        ggplot2::geom_sf(data = Africa, linewidth = 0.3, color = "grey50", fill = "grey90") +
-        ggplot2::geom_sf(data = AFRO_layer, linewidth = 0.3, color = "grey50", fill = "white")
+        ggplot2::geom_sf(data = Africa, linewidth = 0.2, color = "white", fill = LQAS_MAP_UI$africa) +
+        ggplot2::geom_sf(data = AFRO_layer, linewidth = 0.2, color = "white", fill = LQAS_MAP_UI$afro)
     }
-    
+
     p <- base_map +
-      ggplot2::geom_sf(data = province_layer, color = "white", fill = NA, linewidth = 0.2) +
-      ggplot2::geom_sf(data = lqas_performance, ggplot2::aes(fill = performance), color = "grey80") +
+      ggplot2::geom_sf(data = country_layer, fill = LQAS_MAP_UI$land, color = "white", linewidth = 0.3) +
+      ggplot2::geom_sf(data = province_layer, color = LQAS_MAP_UI$province, fill = NA, linewidth = 0.12) +
+      ggplot2::geom_sf(data = lqas_performance, ggplot2::aes(fill = performance), color = "white", linewidth = 0.1) +
       {
         if (!is.null(label_data)) {
           ggplot2::geom_sf_text(
             data = label_data,
             ggplot2::aes(label = ADM2_NAME),
             size = 2,
+            colour = LQAS_MAP_UI$ink,
             check_overlap = TRUE
           )
         } else {
           NULL
         }
       } +
-      ggplot2::geom_sf(data = country_layer, linewidth = 0.5, color = "black", fill = NA) +
       # Skip graticule/datum computation entirely -- coord_sf() computes
       # lon/lat gridlines via sf::st_graticule() by default even though
       # theme_void() never draws them, and that computation runs once per
       # panel. With one panel per month in the multiplot, this was a large
       # share of total render time for no visual difference at all.
-      ggplot2::coord_sf(datum = NA) +
-      ggplot2::scale_fill_manual(
-        values = c(
-          "high" = "green4",
-          "moderate" = "yellow",
-          "poor" = "red",
-          "very poor" = "brown4"
-        ),
-        labels = labels_with_counts,
-        na.translate = FALSE
+      ggplot2::coord_sf(
+        datum = NA, expand = FALSE,
+        xlim = if (!is.null(view_bb)) view_bb[c("xmin", "xmax")] else NULL,
+        ylim = if (!is.null(view_bb)) view_bb[c("ymin", "ymax")] else NULL
       ) +
+      ggplot2::scale_fill_manual(
+        values = LQAS_PERF_COLS,
+        limits = LQAS_PERF_BANDS,      # all four bands in every panel, so the legend is identical and can be shared
+        breaks = LQAS_PERF_BANDS,
+        drop = FALSE,
+        na.translate = FALSE,
+        name = "LQAS result"
+      ) +
+      ggplot2::guides(fill = ggplot2::guide_legend(nrow = 1)) +
       ggplot2::theme_void(base_size = tsz(9)) +
-      ggplot2::labs(fill = "LQAS Range", title = plot_title) +
+      ggplot2::labs(title = plot_title, subtitle = panel_sub) +
       ggplot2::theme(
+        plot.title.position = "plot",
         plot.title = ggplot2::element_text(
-          size = tsz(11.5),
-          face = "bold",
-          hjust = 0.5,
-          margin = ggplot2::margin(b = 3)
+          size = tsz(12.5), face = "bold", hjust = 0, colour = LQAS_MAP_UI$ink,
+          margin = ggplot2::margin(b = 1)
         ),
-        plot.margin = ggplot2::margin(2, 2, 2, 2),
-        legend.position = "right",
-        legend.title = ggplot2::element_text(size = tsz(9.5), face = "bold"),
-        legend.text = ggplot2::element_text(size = tsz(9)),
-        legend.key.height = ggplot2::unit(0.5, "cm"),
-        legend.key.width = ggplot2::unit(0.28, "cm")
+        plot.subtitle = ggplot2::element_text(
+          size = tsz(8.5), hjust = 0, colour = LQAS_MAP_UI$muted,
+          margin = ggplot2::margin(b = 2)
+        ),
+        plot.margin = ggplot2::margin(4, 6, 2, 6),
+        legend.position = "none"
       )
-    
-    plots_list[[length(plots_list) + 1]] <- add_disputed_area(p)
+
+    # Western Sahara in grey (helper of map_disputed_area.R); the helper also restyles plain outline layers, so the country outlines are added after it
+    p <- add_disputed_area(p, fill = LQAS_MAP_UI$disputed, border = LQAS_MAP_UI$africa, linewidth = 0.2) +
+      ggplot2::geom_sf(data = country_layer, fill = NA, color = LQAS_MAP_UI$outline, linewidth = 0.3,
+                       inherit.aes = FALSE, show.legend = FALSE)[[1]]
+
+    # number of districts per band, as one stacked bar under the map
+    bar_df <- data.frame(
+      performance = factor(LQAS_PERF_BANDS, levels = LQAS_PERF_BANDS),
+      n = as.integer(cnt_by_band),
+      stringsAsFactors = FALSE
+    )
+    bar_df$xmax <- cumsum(bar_df$n)
+    bar_df$xmin <- bar_df$xmax - bar_df$n
+    bar_df$mid  <- (bar_df$xmin + bar_df$xmax) / 2
+    bar_df$lab  <- ifelse(n_dist > 0 & bar_df$n / max(n_dist, 1) >= 0.045, as.character(bar_df$n), "")
+    bar_df$txt  <- ifelse(bar_df$performance == "moderate", LQAS_MAP_UI$ink, "white")
+    bar <- ggplot2::ggplot(bar_df) +
+      ggplot2::geom_rect(ggplot2::aes(xmin = xmin, xmax = xmax, ymin = 0, ymax = 1, fill = performance),
+                         colour = "white", linewidth = 0.5, show.legend = FALSE) +
+      ggplot2::geom_text(ggplot2::aes(x = mid, y = 0.5, label = lab, colour = txt),
+                         size = tsz(3), fontface = "bold", show.legend = FALSE) +
+      ggplot2::scale_colour_identity() +
+      ggplot2::scale_fill_manual(values = LQAS_PERF_COLS, limits = LQAS_PERF_BANDS, drop = FALSE) +
+      ggplot2::coord_cartesian(xlim = c(0, max(n_dist, 1)), ylim = c(0, 1), expand = FALSE) +
+      ggplot2::theme_void() +
+      ggplot2::theme(legend.position = "none", plot.margin = ggplot2::margin(0, 6, 16, 6))
+
+    plots_list[[length(plots_list) + 1]] <- (p / bar) + patchwork::plot_layout(heights = c(1, 0.06))
   }
   
   if (length(plots_list) == 0) {
@@ -987,36 +1044,51 @@ district_lqas_performance <- function(data,
   
   nrow_value <- ceiling(num_plots / ncol_value)
   
-  multiplot <- patchwork::wrap_plots(
-    plots_list,
-    ncol = ncol_value,
-    nrow = nrow_value
-  ) +
+  # one shared legend, drawn once above the grid
+  leg_df <- data.frame(
+    performance = factor(LQAS_PERF_BANDS, levels = LQAS_PERF_BANDS),
+    x = c(1.6, 2.75, 4.55, 5.75)
+  )
+  leg_plot <- ggplot2::ggplot(leg_df) +
+    ggplot2::annotate("text", x = 0, y = 0.5, label = "LQAS result", hjust = 0, fontface = "bold",
+                      size = tsz(3.9), colour = LQAS_MAP_UI$ink) +
+    ggplot2::geom_point(ggplot2::aes(x = x, y = 0.5, fill = performance), shape = 22, size = tsz(4.2),
+                        colour = "white", stroke = 0.4, show.legend = FALSE) +
+    ggplot2::geom_text(ggplot2::aes(x = x + 0.09, y = 0.5, label = as.character(performance)), hjust = 0,
+                       size = tsz(3.6), colour = LQAS_MAP_UI$ink) +
+    ggplot2::scale_fill_manual(values = LQAS_PERF_COLS, limits = LQAS_PERF_BANDS) +
+    ggplot2::coord_cartesian(xlim = c(0, 13), ylim = c(0, 1), expand = FALSE, clip = "off") +
+    ggplot2::theme_void() +
+    ggplot2::theme(plot.margin = ggplot2::margin(0, 0, 0, 6))
+
+  multiplot <- (leg_plot / patchwork::wrap_plots(plots_list, ncol = ncol_value, nrow = nrow_value)) +
+    patchwork::plot_layout(heights = c(0.03, 1)) +
     patchwork::plot_annotation(
-      title = "LQAS Performance by district and month",
+      title = "LQAS performance by district and month",
+      subtitle = "District result in each monthly round. The bar under each map gives the number of districts per band.",
       caption = paste(
         "Source: PEP SIA Repository |",
         block_type_text,
-        "| © WHO AFRO GIS CENTRE | Production Date:",
+        "| © WHO AFRO GIS CENTRE | Production date:",
         Sys.Date()
       ),
       theme = ggplot2::theme(
         plot.title = ggplot2::element_text(
-          size = tsz(18),
-          face = "bold",
-          hjust = 0,
+          size = tsz(19), face = "bold", hjust = 0, colour = LQAS_MAP_UI$ink,
+          margin = ggplot2::margin(b = 3)
+        ),
+        plot.subtitle = ggplot2::element_text(
+          size = tsz(10.5), hjust = 0, colour = LQAS_MAP_UI$muted,
           margin = ggplot2::margin(b = 8)
         ),
         plot.caption = ggplot2::element_text(
-          size = tsz(10),
-          hjust = 1,
-          face = "italic",
+          size = tsz(9), hjust = 1, colour = LQAS_MAP_UI$muted,
           margin = ggplot2::margin(t = 8)
         ),
-        plot.margin = ggplot2::margin(5, 5, 5, 5)
+        plot.margin = ggplot2::margin(8, 10, 6, 10)
       )
     )
-  
+
   heatmap_plot <- make_high_perf_heatmap(
     df = processed_data,
     geo_level = heatmap_geo_level
@@ -1024,8 +1096,12 @@ district_lqas_performance <- function(data,
   
   # shape of one map (width / height of the country layer): the app sizes the picture from it so a wide country is not drawn in a tall, mostly blank canvas
   map_aspect <- tryCatch({
-    bb <- sf::st_bbox(if (isTRUE(show_africa_bg) && exists("Africa", inherits = FALSE) && !is.null(Africa)) Africa else country_layer)
-    as.numeric((bb["xmax"] - bb["xmin"]) / (bb["ymax"] - bb["ymin"]))
+    if (!is.null(view_bb)) {
+      as.numeric((view_bb[["xmax"]] - view_bb[["xmin"]]) / (view_bb[["ymax"]] - view_bb[["ymin"]]))
+    } else {
+      bb <- sf::st_bbox(if (isTRUE(show_africa_bg) && exists("Africa", inherits = FALSE) && !is.null(Africa)) Africa else country_layer)
+      as.numeric((bb["xmax"] - bb["xmin"]) / (bb["ymax"] - bb["ymin"]))
+    }
   }, error = function(e) NA_real_)
 
   list(
@@ -1059,11 +1135,19 @@ district_lqas_performance <- function(data,
 # `df` is the `filtered_data` of district_lqas_performance(), `selection` its `selection`.
 # ============================================================
 LQAS_PERF_BANDS <- c("high", "moderate", "poor", "very poor")
-LQAS_PERF_COLS  <- c("high" = "green4", "moderate" = "yellow", "poor" = "red", "very poor" = "brown4")
+# One colour per LQAS band, used by the district maps and by the stacked bars of this tab.
+# Teal / gold / orange / berry: four steps that stay apart for colour-blind readers (checked in OKLab under
+# deuteranopia, protanopia and tritanopia: every neighbouring pair differs clearly) and that print well.
+LQAS_PERF_COLS  <- c("high" = "#1B7F79", "moderate" = "#F2C94C", "poor" = "#E8743B", "very poor" = "#8B1E3F")
+# Neutral colours of the district maps (land without data, province lines, outlines, text)
+LQAS_MAP_UI <- list(
+  africa = "#E4E9ED", afro = "#F4F6F8", land = "#EDF0F3", province = "#D9E0E5",
+  outline = "#3E505A", disputed = "#9AA6AE", ink = "#14303A", muted = "#6B7A82"
+)
 
 # Height (same unit as `width`) of the month-by-district map picture, from the shape of the maps and the panel grid.
 # Without it the picture used a fixed canvas and a wide country (Ethiopia) left large blank bands above and below.
-perf_maps_size <- function(res, width = 16, legend_share = 0.30, title_h = 1.1, panel_title_h = 0.45) {
+perf_maps_size <- function(res, width = 16, legend_share = 0.04, title_h = 1.9, panel_title_h = 0.95) {
   asp <- if (is.null(res)) NULL else res$map_aspect
   nc <- if (is.null(res)) NULL else res$map_ncol
   nr <- if (is.null(res)) NULL else res$map_nrow
