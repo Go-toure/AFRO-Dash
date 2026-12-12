@@ -708,8 +708,21 @@ district_lqas_performance <- function(data,
     stop("No data available after applying performance status filters.")
   }
   
-  country_layer  <- all_countries |> dplyr::filter(ADM0_NAME %in% block_countries)
-  province_layer <- all_provinces |> dplyr::filter(ADM0_NAME %in% block_countries)
+  # Countries drawn on the maps. The block lists the app passes in are trimmed to the countries that have LQAS data
+  # (update_blocks_with_actual_data in app.R), which hid block countries without data (Comoros, South Africa,
+  # Lesotho, ...). When one block is selected, its full definition (.blocks_raw, saved by app.R before the trim)
+  # is drawn as well, in grey where there is nothing to show. Data and district matching are not affected.
+  map_countries <- block_countries
+  if (identical(block_type, "afro") && !is.null(block_selection) && !identical(block_selection, "All") &&
+      (is.null(country_selection) || length(country_selection) == 0)) {
+    raw_blocks <- get0(".blocks_raw", envir = globalenv(), inherits = FALSE)
+    if (is.list(raw_blocks) && block_selection %in% names(raw_blocks)) {
+      map_countries <- union(block_countries, raw_blocks[[block_selection]])
+    }
+  }
+
+  country_layer  <- all_countries |> dplyr::filter(ADM0_NAME %in% map_countries)
+  province_layer <- all_provinces |> dplyr::filter(ADM0_NAME %in% map_countries)
   district_layer <- all_districts |> dplyr::filter(ADM0_NAME %in% block_countries)
 
   AFRO_layer <- tryCatch(all_countries |> dplyr::filter(WHO_REGION == "AFRO"), error = function(e) NULL)
@@ -1136,8 +1149,8 @@ LQAS_PERF_BANDS <- c("high", "moderate", "poor", "very poor")
 LQAS_PERF_COLS  <- c("high" = "green4", "moderate" = "yellow", "poor" = "red", "very poor" = "brown4")
 # Neutral colours of the district maps (land without data, province lines, outlines, text)
 LQAS_MAP_UI <- list(
-  africa = "#E4E9ED", afro = "#F4F6F8", land = "#EDF0F3", province = "#D9E0E5",
-  outline = "#3E505A", disputed = "#9AA6AE", ink = "#14303A", muted = "#6B7A82"
+  africa = "#EEF1F4", afro = "#F8F9FB", land = "#F5F7F9", province = "#E4E9ED",
+  outline = "#5A6B74", disputed = "#B9C2C8", ink = "#14303A", muted = "#6B7A82"
 )
 
 # Height (same unit as `width`) of the month-by-district map picture, from the shape of the maps and the panel grid.
