@@ -15265,7 +15265,8 @@ app$httpHandler <- function(req) {
 # the District Performance geography, the Executive Review). One step at a time, a second after the app starts listening, so requests are served between
 # the steps; a step that fails is skipped.
 # ============================================================
-if (!identical(Sys.getenv("DASH_NO_WARMUP"), "1")) {
+# (on the deployed app only: a local run in Positron/RStudio stays responsive, so the editor's start check does not time out; DASH_WARMUP=1 forces it locally)
+if (!identical(Sys.getenv("DASH_NO_WARMUP"), "1") && (isTRUE(is_deployment) || identical(Sys.getenv("DASH_WARMUP"), "1"))) {
   .warm_step <- function(label, f) {
     t0 <- Sys.time()
     ok <- tryCatch({ f(); TRUE }, error = function(e) { message("[warm-up] ", label, " skipped: ", conditionMessage(e)); FALSE })
