@@ -1539,6 +1539,8 @@ perf_im_prepare_run <- function(res) {
     paste(perf_im_path_geo(sf::st_make_valid(gg)), collapse = "")
   }
   oth_path <- ctx_path(iv$others); wsh_path <- ctx_path(iv$disputed)
+  # Ethiopia is drawn by woreda: its country outline gets a soft shadow and a faint tint underneath
+  eth_path <- tryCatch(ctx_path(iv$countries[toupper(as.character(iv$countries$ADM0_NAME)) == "ETHIOPIA", , drop = FALSE]), error = function(e) "")
 
   # one row per district and month in the hover; result of every month as a short history
   rows$key <- paste(rows$.fid, format(rows$month))
@@ -1594,7 +1596,7 @@ perf_im_prepare_run <- function(res) {
   }
   list(
     bands = bands, cols = cols, months = months, labels = format(months, "%b %Y"),
-    xy = xy_for, cty_path = cty_path, oth_path = oth_path, wsh_path = wsh_path, month_data = month_data,
+    xy = xy_for, cty_path = cty_path, oth_path = oth_path, wsh_path = wsh_path, eth_path = eth_path, month_data = month_data,
     view = iv$view, country_bb = cb, countries = sort(names(cty_ix)),
     fids = shp$.fid, fid_months = unique(rows[, c(".fid", "month")])
   )
@@ -1669,14 +1671,58 @@ perf_im_grid_plot <- function(res, months_sel, max_months = 24L) {
   per <- if (n > 1) paste0(format(min(months), "%b %Y"), " to ", format(max(months), "%b %Y")) else format(months, "%b %Y")
   strip_sz <- if (n > 12) 8.5 else if (nc >= 6) 9.5 else if (n > 6) 10 else 11.5
 
+  # Ethiopia is drawn by woreda (admin 3), every other country by district: a soft shadow under the country and a small zoomed copy (inset) show it
+  shadow_layers <- list(); post_layers <- list()
+  eth_style <- tolower(Sys.getenv("PERF_ETH_STYLE", "both"))      # none | shadow | inset | both
+  is_eth_row <- toupper(as.character(shp$ADM0_NAME[match(last$.fid, shp$.fid)])) == "ETHIOPIA"
+  eth_cty <- cty[toupper(as.character(cty$ADM0_NAME)) == "ETHIOPIA", ]
+  if (nrow(eth_cty) == 1 && any(is_eth_row) && eth_style != "none") {
+    crs0 <- sf::st_crs(cty); eg <- sf::st_geometry(eth_cty)
+    if (eth_style %in% c("shadow", "both")) {
+      for (k in 1:3) {
+        sh <- sf::st_set_crs(eg + c(0.006 * k * diff(xl), -0.006 * k * diff(yl)), crs0)
+        shadow_layers <- c(shadow_layers, list(ggplot2::geom_sf(data = sf::st_sf(geometry = sh), fill = "#000000", alpha = 0.10, colour = NA, inherit.aes = FALSE)))
+      }
+      shadow_layers <- c(shadow_layers, list(ggplot2::geom_sf(data = eth_cty, fill = "#E4E9ED", colour = NA, inherit.aes = FALSE)))
+      post_layers <- c(post_layers, list(ggplot2::geom_sf(data = eth_cty, fill = NA, colour = ui$outline, linewidth = 0.45, inherit.aes = FALSE)))
+    }
+    if (eth_style %in% c("inset", "both")) {
+      # a small zoomed copy of Ethiopia by woreda in the empty ocean at the bottom left of the frame, only in the months that have Ethiopian results
+      m_eth <- unique(as.character(pd$month_lab[is_eth_row]))
+      if (length(m_eth)) {
+        k <- 1.5; pad <- 0.02 * diff(xl); e0 <- sf::st_bbox(eg)
+        fw <- (e0[["xmax"]] - e0[["xmin"]]) * k + 2 * pad; fh <- (e0[["ymax"]] - e0[["ymin"]]) * k + 2 * pad
+        cen <- c(mean(c(e0[["xmin"]], e0[["xmax"]])), mean(c(e0[["ymin"]], e0[["ymax"]])))
+        tgt <- c(xl[1] + 0.01 * diff(xl) + fw / 2, yl[1] + 0.01 * diff(yl) + fh / 2)
+        tf <- function(g) sf::st_set_crs((g - cen) * k + tgt, crs0)
+        eb <- sf::st_bbox(tf(eg))
+        per_month <- function(geom) sf::st_sf(month_lab = factor(rep(m_eth, each = length(geom)), levels = levels(pd$month_lab)), geometry = sf::st_set_crs(rep(geom, length(m_eth)), crs0))
+        fr <- sf::st_as_sfc(sf::st_bbox(c(xmin = eb[["xmin"]] - pad, ymin = eb[["ymin"]] - pad, xmax = eb[["xmax"]] + pad, ymax = eb[["ymax"]] + pad), crs = crs0))
+        con <- sf::st_sfc(sf::st_linestring(rbind(c(e0[["xmin"]] + 0.55 * (e0[["xmax"]] - e0[["xmin"]]), e0[["ymin"]] + 0.25 * (e0[["ymax"]] - e0[["ymin"]])), c(eb[["xmax"]] + pad, eb[["ymax"]] + pad))), crs = crs0)
+        lab <- sf::st_sf(month_lab = factor(m_eth, levels = levels(pd$month_lab)),
+                         geometry = sf::st_sfc(lapply(m_eth, function(z) sf::st_point(c(eb[["xmin"]] - pad, eb[["ymax"]] + pad * 1.4))), crs = crs0))
+        pe <- pd[is_eth_row, , drop = FALSE]; sf::st_geometry(pe) <- tf(sf::st_geometry(pe))
+        post_layers <- c(post_layers, list(
+          ggplot2::geom_sf(data = per_month(con), colour = "#5A6B74", linewidth = 0.25, linetype = "dotted"),
+          ggplot2::geom_sf(data = per_month(fr), fill = "#FFFFFF", colour = "#5A6B74", linewidth = 0.3),
+          ggplot2::geom_sf(data = per_month(tf(eg)), fill = ui$land, colour = NA),
+          ggplot2::geom_sf(data = pe, ggplot2::aes(fill = performance), colour = "#FFFFFF", linewidth = 0.06),
+          ggplot2::geom_sf(data = per_month(tf(eg)), fill = NA, colour = ui$outline, linewidth = 0.3),
+          ggplot2::geom_sf_text(data = lab, label = "Ethiopia by woreda", size = 2.1, hjust = 0, vjust = 0, colour = ui$muted)))
+      }
+    }
+  }
+
   extra <- list()
   if (!is.null(iv$others)) extra <- c(extra, list(ggplot2::geom_sf(data = iv$others, fill = ui$africa, colour = "#B9C2C8", linewidth = 0.2)[[1]]))
   if (!is.null(iv$disputed)) extra <- c(extra, list(ggplot2::geom_sf(data = iv$disputed, fill = "grey30", colour = "grey35", linewidth = 0.2)[[1]]))
   ggplot2::ggplot() +
     extra +
     ggplot2::geom_sf(data = cty, fill = ui$land, colour = "#FFFFFF", linewidth = 0.25) +
+    shadow_layers +
     ggplot2::geom_sf(data = pd, ggplot2::aes(fill = performance), colour = "#FFFFFF", linewidth = 0.04) +
     ggplot2::geom_sf(data = cty, fill = NA, colour = ui$outline, linewidth = 0.2) +
+    post_layers +
     ggplot2::scale_fill_manual(values = cols, breaks = bands, drop = FALSE, name = NULL,
                                labels = paste0(toupper(substr(bands, 1, 1)), substr(bands, 2, nchar(bands)))) +
     ggplot2::facet_wrap(~month_lab, ncol = nc) +
@@ -1709,7 +1755,8 @@ function init(){
   function mk(n,a){var e=document.createElementNS(NS,n);for(var k in a){e.setAttribute(k,a[k]);}return e;}
   function arr(x){return x==null?[]:[].concat(x);}
   function num(x){return arr(x).map(Number);}
-  function setVB(v){S.vb=v;S.svg.setAttribute(\'viewBox\',v.join(\' \'));}
+  function setVB(v){S.vb=v;S.svg.setAttribute(\'viewBox\',v.join(\' \'));ethShadow();}
+  function ethShadow(){if(!S.eth||!S.svg||!S.vb)return;var r=S.svg.getBoundingClientRect();if(!r.width||!r.height)return;var u=Math.max(S.vb[2]/r.width,S.vb[3]/r.height);S.eth.style.filter=\'drop-shadow(\'+(2.5*u)+\'px \'+(3.5*u)+\'px \'+(3*u)+\'px rgba(0,0,0,.45))\';}
   function queue(v){S.pend=v;if(S.raf)return;S.raf=requestAnimationFrame(function(){S.raf=0;if(S.pend)setVB(S.pend);S.pend=null;});}
   function hide(){S.tip.style.display=\'none\';}
   function zoomAt(cx,cy,f){
@@ -1743,11 +1790,13 @@ function init(){
     var s=mk(\'svg\',{preserveAspectRatio:\'xMidYMid meet\'});
     s.style.width=\'100%\';s.style.height=\'100%\';s.style.display=\'block\';s.style.cursor=\'grab\';
     S.base=mk(\'path\',{fill:\'#F5F7F9\',stroke:\'#FFFFFF\',\'stroke-width\':\'0.8\',\'fill-rule\':\'evenodd\',\'vector-effect\':\'non-scaling-stroke\'});
+    S.eth=mk(\'path\',{fill:\'#E4E9ED\',stroke:\'#5A6B74\',\'stroke-width\':\'0.9\',\'fill-rule\':\'evenodd\',\'vector-effect\':\'non-scaling-stroke\',\'pointer-events\':\'none\'});
+    
     S.gD=mk(\'g\',{});
     S.out=mk(\'path\',{fill:\'none\',stroke:\'#5A6B74\',\'stroke-width\':\'0.9\',\'fill-rule\':\'evenodd\',\'vector-effect\':\'non-scaling-stroke\',\'pointer-events\':\'none\'});
     S.oth=mk(\'path\',{fill:\'#D6DCE1\',stroke:\'#B9C2C8\',\'stroke-width\':\'0.6\',\'fill-rule\':\'evenodd\',\'vector-effect\':\'non-scaling-stroke\',\'pointer-events\':\'none\'});
     S.ws=mk(\'path\',{fill:\'#4D4D4D\',stroke:\'#595959\',\'stroke-width\':\'0.6\',\'fill-rule\':\'evenodd\',\'vector-effect\':\'non-scaling-stroke\',\'pointer-events\':\'none\'});
-    [S.base,S.gD,S.out,S.oth,S.ws].forEach(function(e){s.appendChild(e);});
+    [S.base,S.oth,S.eth,S.gD,S.out,S.ws].forEach(function(e){s.appendChild(e);});
     S.base.setAttribute(\'pointer-events\',\'none\');
     root.appendChild(s);S.svg=s;
     S.tip=document.createElement(\'div\');S.tip.className=\'pim-tip\';root.appendChild(S.tip);
@@ -1791,7 +1840,7 @@ function init(){
   Shiny.addCustomMessageHandler(\'pim_draw\',function(m){
     if(!build())return;
     var d=m.paths?String(m.paths).split(\'\\n\'):[],n=d.length;
-    S.base.setAttribute(\'d\',m.base||\'\');S.out.setAttribute(\'d\',m.base||\'\');S.oth.setAttribute(\'d\',m.oth||\'\');S.ws.setAttribute(\'d\',m.ws||\'\');
+    S.base.setAttribute(\'d\',m.base||\'\');S.out.setAttribute(\'d\',m.base||\'\');S.oth.setAttribute(\'d\',m.oth||\'\');S.ws.setAttribute(\'d\',m.ws||\'\');S.eth.setAttribute(\'d\',m.eth||\'\');
     var g=S.gD;while(g.firstChild)g.removeChild(g.firstChild);
     var fr=document.createDocumentFragment();S.els=[];S.f=[];
     for(var i=0;i<n;i++){
@@ -2024,7 +2073,7 @@ perf_im_server <- function(input, output, session, res_fn, tab_id = NULL, tab_va
     m <- p$month_data(shiny::isolate(cur()))
     z <- shiny::isolate(input$perf_im_zoom)
     session$sendCustomMessage("pim_draw", list(
-      base = p$cty_path, oth = p$oth_path, ws = p$wsh_path,
+      base = p$cty_path, oth = p$oth_path, ws = p$wsh_path, eth = p$eth_path,
       paths = paste(p$xy(idx), collapse = "\n"), fill = as.list(fill_of(m, idx)), text = as.list(m$text[idx]),
       vb = as.list(view_box(p, z)), title = format(m$month, "%B %Y"),
       legend = c(unname(lapply(p$bands, function(b) list(b, p$cols[[b]]))), list(list("Outside AFRO", "#D6DCE1")))))
