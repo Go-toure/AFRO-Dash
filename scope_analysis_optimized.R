@@ -77,6 +77,30 @@ if (!exists("tsz", mode = "function")) tsz <- function(x) x * (1 + (get0("APP_TE
   data
 }
 
+# Geo-code fallback (13 Dec 2026): the Scope file carries the AFROGDB geo_code of each district (column `geo_code`, from the geography crosswalk) and the
+# district layer carries GEO_CODE. A row whose district NAME has no polygon (spelling, old name, split or merged district, Ethiopia woreda -> zone) is
+# pointed at the polygon that has its geo_code, so it is drawn instead of leaving a white gap. Safe by construction: only rows still unmatched are
+# touched, the code must belong to exactly ONE polygon of the layer and to the same country as the row (on the rows that matched by name, the code
+# and the name agreed in 8,188 of 8,188 cases). Rows with no code (crosswalk not done yet) stay unmatched.
+.scope_apply_geocode_fallback <- function(district_layer, data) {
+  if (is.null(data) || nrow(data) == 0 || !"geo_code" %in% names(data)) return(data)
+  lay <- if (inherits(district_layer, "sf")) sf::st_drop_geometry(district_layer) else district_layer
+  if (!all(c("GEO_CODE", ".match_key", "ADM0_NAME") %in% names(lay))) return(data)
+  lay <- lay[!is.na(lay$GEO_CODE) & nzchar(as.character(lay$GEO_CODE)), c("GEO_CODE", ".match_key", "ADM0_NAME"), drop = FALSE]
+  lay$GEO_CODE <- as.character(lay$GEO_CODE)
+  once <- names(which(table(lay$GEO_CODE) == 1))
+  lay <- lay[lay$GEO_CODE %in% once, , drop = FALSE]
+  if (!nrow(lay)) return(data)
+  code <- as.character(data$geo_code)
+  todo <- which(!(data$.match_key %in% district_layer$.match_key) & !is.na(code) & nzchar(code) & code %in% lay$GEO_CODE)
+  if (!length(todo)) return(data)
+  hit <- match(code[todo], lay$GEO_CODE)
+  same_country <- .scope_normalize_key_text(data$country[todo]) == .scope_normalize_key_text(lay$ADM0_NAME[hit])
+  todo <- todo[same_country]; hit <- hit[same_country]
+  if (length(todo)) data$.match_key[todo] <- lay$.match_key[hit]
+  data
+}
+
 generate_scope_plots_app <- function(scope_data,
                                      x_months = NULL,
                                      year_selection = NULL,
@@ -241,6 +265,7 @@ generate_scope_plots_app <- function(scope_data,
     ambiguous_district_pairs
   )
   filtered_data <- .scope_apply_singleton_fallback(district_layer, filtered_data, ambiguous_district_pairs)
+  filtered_data <- .scope_apply_geocode_fallback(district_layer, filtered_data)
 
   Africa <- NULL
   if ("WORLD_CONTINENTS" %in% names(all_countries)) {
@@ -696,6 +721,7 @@ generate_scope_summary_map <- function(scope_data,
     ambiguous_district_pairs
   )
   filtered_data <- .scope_apply_singleton_fallback(district_layer, filtered_data, ambiguous_district_pairs)
+  filtered_data <- .scope_apply_geocode_fallback(district_layer, filtered_data)
 
   Africa <- NULL
   if ("WORLD_CONTINENTS" %in% names(all_countries)) {

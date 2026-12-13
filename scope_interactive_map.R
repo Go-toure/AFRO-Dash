@@ -77,12 +77,31 @@ scope_im_data <- function(scope_data, block_selection = NULL, country_selection 
   district_layer$.fid <- seq_len(nrow(district_layer))
 
   if (is.null(ambiguous_district_pairs)) ambiguous_district_pairs <- character(0)
-  dl <- sf::st_drop_geometry(district_layer)[, intersect(c(".fid", "ADM0_NAME", "ADM1_NAME", "ADM2_NAME"), names(district_layer)), drop = FALSE]
+  dl <- sf::st_drop_geometry(district_layer)[, intersect(c(".fid", "ADM0_NAME", "ADM1_NAME", "ADM2_NAME", "GEO_CODE"), names(district_layer)), drop = FALSE]
   k1 <- scope_im_key(dl$ADM0_NAME, dl$ADM2_NAME, if ("ADM1_NAME" %in% names(dl)) dl$ADM1_NAME else NA_character_, ambiguous_district_pairs)
   dl$.pair <- k1$pair; dl$.match_key <- k1$key
   k2 <- scope_im_key(d$country, d$district, if ("province" %in% names(d)) d$province else NA_character_, ambiguous_district_pairs)
   d$.pair <- k2$pair; d$.match_key <- k2$key
   d <- .scope_apply_singleton_fallback(dl, d, ambiguous_district_pairs)
+  d <- .scope_apply_geocode_fallback(dl, d)      # rows whose district name has no polygon are placed by their AFROGDB geo_code
+
+  # what still cannot be placed (no polygon by name and no usable geo_code): listed under the map and in a CSV, so the geography crosswalk can be completed
+  un <- d[!(d$.match_key %in% dl$.match_key), , drop = FALSE]
+  unmatched <- NULL
+  if (nrow(un)) {
+    un <- un[order(un$round_start_date), , drop = FALSE]
+    uk <- paste(un$country, un$province, un$district)
+    last <- un[!duplicated(uk, fromLast = TRUE), , drop = FALSE]
+    gm <- if ("geo_match" %in% names(last)) as.character(last$geo_match) else NA_character_
+    unmatched <- data.frame(
+      country = as.character(last$country), province = as.character(last$province), district = as.character(last$district),
+      vaccine = as.character(last$vaccine.type), rounds = as.integer(table(uk)[unique(uk)][match(paste(last$country, last$province, last$district), unique(uk))]),
+      first_round = as.Date(tapply(un$round_start_date, uk, min)[paste(last$country, last$province, last$district)]),
+      last_round = last$round_start_date, geo_code = if ("geo_code" %in% names(last)) as.character(last$geo_code) else NA_character_, geo_match = gm,
+      stringsAsFactors = FALSE)
+    unmatched <- unmatched[order(unmatched$country, unmatched$province, unmatched$district), , drop = FALSE]
+    rownames(unmatched) <- NULL
+  }
 
   keep <- c(".match_key", "country", "province", "district", "response", "vaccine.type", "roundNumber", "round_start_date", "round_end_date", "yearmonth")
   jd <- merge(dl[, c(".fid", ".match_key", "ADM0_NAME", "ADM1_NAME", "ADM2_NAME")], d[, keep, drop = FALSE], by = ".match_key")
@@ -124,6 +143,7 @@ scope_im_data <- function(scope_data, block_selection = NULL, country_selection 
 
   list(iv = list(
     rows = rows,
+    unmatched = unmatched,
     shapes = district_layer[district_layer$.fid %in% unique(rows$.fid), c(".fid", "ADM0_NAME", "ADM1_NAME", "ADM2_NAME")],
     countries = country_layer[, "ADM0_NAME"],
     view = if (!is.null(view_bb)) view_bb else sf::st_bbox(country_layer),
@@ -428,7 +448,8 @@ scope_im_ui <- function() {
         shiny::div(id = "scope_im_map", class = "pim-map", shiny::div(class = "pim-loading", "Loading the map ...")),
         shiny::div(class = "pim-note",
                    "Hover a district for its rounds and vaccine. Scroll to zoom, drag to pan, double-click to reset. \"Save picture\" saves the current view. ",
-                   "The map reads every month of the Scope file for the geography and vaccine chosen on the left; the period is chosen here.")
+                   "The map reads every month of the Scope file for the geography and vaccine chosen on the left; the period is chosen here."),
+        shiny::uiOutput("scope_im_unmatched_note")
       ),
       shiny::conditionalPanel("input.scope_im_view == 'grid'",
         shiny::plotOutput("scope_im_grid", height = "auto"),
@@ -606,6 +627,27 @@ scope_im_server <- function(input, output, session, res_fn, tab_id = NULL, tab_v
     p <- prep(); shiny::req(p)
     session$sendCustomMessage("sim_view", list(vb = as.list(view_box(p, input$scope_im_zoom))))
   }, ignoreInit = TRUE)
+
+  # districts of the Scope file that still have no polygon (no name match and no usable geo_code): said under the map, listed in a CSV
+  output$scope_im_unmatched_note <- shiny::renderUI({
+    res <- res_fn()
+    u <- if (is.null(res)) NULL else res$iv$unmatched
+    if (is.null(u) || !nrow(u)) return(NULL)
+    nc <- length(unique(u$country))
+    shiny::div(class = "pim-note", style = "margin-top:6px;",
+      paste0(format(nrow(u), big.mark = ","), if (nrow(u) == 1) " district" else " districts", " of the Scope file (", nc, if (nc == 1) " country" else " countries",
+             ") ", if (nrow(u) == 1) "is" else "are", " not on the map: the geography has no matching shape or code for ", if (nrow(u) == 1) "it" else "them", " yet. "),
+      shiny::downloadLink("scope_im_unmatched_dl", "Download the list (CSV)"))
+  })
+  output$scope_im_unmatched_dl <- shiny::downloadHandler(
+    filename = function() paste0("SIA_scope_districts_not_on_map_", format(Sys.Date(), "%Y%m%d"), ".csv"),
+    content = function(file) {
+      res <- res_fn()
+      u <- if (is.null(res)) NULL else res$iv$unmatched
+      if (is.null(u)) u <- data.frame(note = "every district of the selection is on the map")
+      utils::write.csv(u, file, row.names = FALSE, na = "", fileEncoding = "UTF-8")
+    }
+  )
 
   # all months of the period as one picture (the same picture is what the download saves)
   grid_months <- shiny::reactive({ p <- prep(); shiny::req(p); p$months[vis()] })
