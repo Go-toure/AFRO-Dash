@@ -1867,8 +1867,8 @@ init();
 })();
 '
 
-perf_im_ui <- function() {
-  css <- "
+# styles of the Interactive Map (shared with the Scope Analysis Interactive Map, scope_interactive_map.R)
+PERF_IM_CSS <- "
 .pim-wrap { padding: 4px 2px 10px 2px; }
 .pim-head { display:flex; flex-wrap:wrap; align-items:center; gap:10px 18px; margin: 2px 0 8px 0; }
 .pim-title { font-size: 20px; font-weight: 700; color:#14303A; line-height:1.15; }
@@ -1904,6 +1904,9 @@ body.dark-mode .pim-chips .radio-inline span, body.dark-mode .pim-save { backgro
 body.dark-mode .pim-chips .radio-inline:has(input:checked) span { background:#E8EEF2; border-color:#E8EEF2; color:#14303A; }
 body.dark-mode .pim-chips .radio-inline span:hover, body.dark-mode .pim-save:hover { border-color:#E8EEF2; }
 "
+
+perf_im_ui <- function() {
+  css <- PERF_IM_CSS
   shiny::tagList(
     shiny::tags$style(shiny::HTML(css)),
     shiny::tags$script(shiny::HTML(PERF_IM_JS)),

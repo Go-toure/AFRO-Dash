@@ -290,6 +290,7 @@ if (file.exists("map_disputed_area.R")) {
 }
 source("district_performance_optimized.R")
 source("scope_analysis_optimized.R")
+if (file.exists("scope_interactive_map.R")) source("scope_interactive_map.R")   # Interactive Map of the Scope Analysis page (same engine as the District Performance one)
 source("lqas_summary_map_optimized.R")
 source("unresolved_cases_optimized.R")
 source("plot_map.R")
@@ -6017,6 +6018,9 @@ ui_for_block <- function() dashboardPage(
               width = 12, solidHeader = TRUE, status = "info", collapsible = TRUE,
               tabsetPanel(
                 id = "scope_tabs",
+                tabPanel(tags$div(icon("mouse-pointer"), "Interactive Map"), value = "scope_interactive",
+                         if (exists("scope_im_ui", mode = "function")) scope_im_ui() else div(class = "pim-note", "The interactive map is not available in this deployment.")
+                ),
                 tabPanel(tags$div(icon("globe"), "Scope Map"), value = "scope_map",
                          div(style = "text-align:center;",
                              shinycssloaders::withSpinner(
@@ -10873,6 +10877,39 @@ server <- function(input, output, session) {
     })
   })
   perf_im_server(input, output, session, perf_full_res, tab_id = "perf_tabs", tab_value = "perf_interactive")
+
+  # ---- SIA Scope Analysis: Interactive Map (scope_interactive_map.R) ----
+  # Loads by itself when its tab is open (no Run button): the geography and vaccine filters on the left drive it, every month of the Scope file is read once
+  # and the period is chosen on the map. Changing a filter reloads it; the result is kept in memory for the next visitor with the same filters.
+  if (exists("scope_im_server", mode = "function")) {
+    scope_im_filters <- reactive({
+      nz <- function(x) if (!is.null(x) && length(x) > 0 && !all(x == "")) x else NULL
+      list(
+        block      = if (is.null(input$scope_block)) "All" else input$scope_block,
+        countries  = nz(input$scope_countries),
+        provinces  = nz(input$scope_provinces),
+        districts  = nz(input$scope_districts),
+        vaccine    = if (is.null(input$scope_vaccine)) "All" else input$scope_vaccine,
+        block_type = if (is.null(input$scope_block_type)) "afro" else input$scope_block_type
+      )
+    }) |> debounce(700)
+
+    scope_im_full_res <- reactive({
+      req(identical(input$tabs, "scope"), identical(input$scope_tabs, "scope_interactive"))
+      req(scope)
+      f <- scope_im_filters()
+      withProgress(message = "Loading the Scope map", value = 0.4, {
+        tryCatch(
+          scope_im_run(f, scope, afro_blocks, ist_blocks, focus_block(), all_countries, all_districts, AMBIGUOUS_DISTRICT_PAIRS),
+          error = function(e) {
+            showNotification(paste0("Scope Interactive Map failed: ", e$message), type = "error", duration = 12)
+            NULL
+          }
+        )
+      })
+    })
+    scope_im_server(input, output, session, scope_im_full_res, tab_id = "scope_tabs", tab_value = "scope_interactive")
+  }
   
   # ---- Stacked bars: share of results by band; country -> province -> district follows the selection of the analysis ----
   perf_stack_plot <- reactive({
@@ -15250,6 +15287,9 @@ if (!identical(Sys.getenv("DASH_NO_WARMUP"), "1")) {
     list("district performance map", function() if (exists("perf_im_warm", mode = "function")) perf_im_warm(
       perf_im_run(list(block = "All", countries = NULL, provinces = NULL, districts = NULL, never_high = FALSE, always_high = FALSE, block_type = "afro"),
                   dat, afro_blocks_now(), ist_blocks_now()))),
+    list("scope interactive map", function() if (exists("scope_im_warm", mode = "function") && !is.null(scope)) scope_im_warm(
+      scope_im_run(list(block = "All", countries = NULL, provinces = NULL, districts = NULL, vaccine = "All", block_type = "afro"),
+                   scope, afro_blocks_now(), ist_blocks_now(), focus_block(), all_countries, all_districts, AMBIGUOUS_DISTRICT_PAIRS))),
     list("executive review", function() if (isTRUE(EXEC_REVIEW_AVAILABLE) && exists("er_compute", mode = "function")) {
       # the precomputed file is quick to load; without a valid one the review takes about 20 s, which only a deployed app does in advance
       if (!is.null(er_cache_read()) || is_deployment) er_compute()
