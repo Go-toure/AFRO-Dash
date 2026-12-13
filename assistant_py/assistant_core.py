@@ -682,7 +682,9 @@ class Assistant:
         if job not in self.jobs.JOBS and job not in self.jobs.CHAINS:
             return {"error": "unknown job; jobs: " + ", ".join(sorted(self.jobs.JOBS) + sorted(self.jobs.CHAINS))}
         if job == "weekly_deck" and "--editable" not in flags and wants_editable(getattr(self, "_user_text", "")):
-            flags.append("--editable")                    # the owner asked for editable slides: the flag is added even when the model leaves it out
+            flags.append("--editable")                    # the owner asked for editable slides: the flag is added even when the model leaves it out (13 Dec: the job now builds BOTH decks anyway)
+        elif job == "weekly_deck" and "--pictures" not in flags and "--editable-only" not in flags and _EDIT_NO.search(getattr(self, "_user_text", "") or ""):
+            flags.append("--pictures")                    # "not editable" / "pictures are fine": picture deck only
         if any(f.split("=")[0] in SP_FLAGS or f.startswith("--sharepoint") for f in flags) and not a.get("user_confirmed_sharepoint"):
             return {"error": "a SharePoint upload needs the user's explicit yes in their own message; ask them, then call again with user_confirmed_sharepoint=true"}
         if job in CONFIRM_JOBS and not a.get("user_confirmed_refresh"):
