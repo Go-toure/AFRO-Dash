@@ -72,7 +72,9 @@ scope_im_data <- function(scope_data, block_selection = NULL, country_selection 
     }
   }
   country_layer  <- all_countries[all_countries$ADM0_NAME %in% map_countries, ]
-  district_layer <- all_districts[all_districts$ADM0_NAME %in% block_countries, ]
+  # shapes of the block countries AND of every country present in the filtered Scope data: the block list is trimmed to the countries that
+  # have LQAS data, so a Scope-only country (Equatorial Guinea) would otherwise have rows but no shapes
+  district_layer <- all_districts[all_districts$ADM0_NAME %in% base::union(block_countries, unique(as.character(d$country))), ]
   if (!nrow(district_layer)) stop("No district shapes for this selection.")
   district_layer$.fid <- seq_len(nrow(district_layer))
 

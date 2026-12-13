@@ -234,9 +234,9 @@ generate_scope_plots_app <- function(scope_data,
   }
   
   # ---- 3) Shapefiles ----
-  country_layer  <- all_countries[all_countries$ADM0_NAME %in% block_countries, ]
+  country_layer  <- all_countries[all_countries$ADM0_NAME %in% base::union(block_countries, unique(as.character(filtered_data$country))), ]
   province_layer <- all_provinces[all_provinces$ADM0_NAME %in% block_countries, ]
-  district_layer <- all_districts[all_districts$ADM0_NAME %in% block_countries, ]
+  district_layer <- all_districts[all_districts$ADM0_NAME %in% base::union(block_countries, unique(as.character(filtered_data$country))), ]
 
   # Disambiguated join key -- uses the file-local .scope_build_match_key()
   # helper with ambiguous_district_pairs passed in explicitly from app.R.
@@ -695,9 +695,9 @@ generate_scope_summary_map <- function(scope_data,
   }
 
   # ---- 5) Shapefiles + disambiguated join (identical machinery to the per-round map) ----
-  country_layer  <- all_countries[all_countries$ADM0_NAME %in% block_countries, ]
+  country_layer  <- all_countries[all_countries$ADM0_NAME %in% base::union(block_countries, unique(as.character(filtered_data$country))), ]
   province_layer <- all_provinces[all_provinces$ADM0_NAME %in% block_countries, ]
-  district_layer <- all_districts[all_districts$ADM0_NAME %in% block_countries, ]
+  district_layer <- all_districts[all_districts$ADM0_NAME %in% base::union(block_countries, unique(as.character(filtered_data$country))), ]
 
   if (is.null(ambiguous_district_pairs)) ambiguous_district_pairs <- character(0)
   district_layer$.pair <- paste(
