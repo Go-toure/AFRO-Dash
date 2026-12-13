@@ -1708,7 +1708,7 @@ perf_im_grid_plot <- function(res, months_sel, max_months = 24L) {
           ggplot2::geom_sf(data = per_month(tf(eg)), fill = ui$land, colour = NA),
           ggplot2::geom_sf(data = pe, ggplot2::aes(fill = performance), colour = "#FFFFFF", linewidth = 0.06),
           ggplot2::geom_sf(data = per_month(tf(eg)), fill = NA, colour = ui$outline, linewidth = 0.3),
-          ggplot2::geom_sf_text(data = lab, label = "Ethiopia by woreda", size = 2.1, hjust = 0, vjust = 0, colour = ui$muted)))
+          ggplot2::geom_sf_text(data = lab, label = "ETH by woreda", size = 2.1, hjust = 0, vjust = 0, colour = ui$muted)))
       }
     }
   }
