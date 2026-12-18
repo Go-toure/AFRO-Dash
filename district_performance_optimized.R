@@ -652,9 +652,13 @@ district_lqas_performance <- function(data,
     
   } else if (!is.null(year_selection)) {
     
-    ysel <- as.integer(year_selection)
+    # Specific Year(s): one or several years
+    ysel <- sort(unique(stats::na.omit(suppressWarnings(as.integer(year_selection)))))
+    if (length(ysel) == 0) {
+      stop("Select at least one valid year.")
+    }
     filtered_data <- filtered_data |>
-      dplyr::filter(lubridate::year(round_start_date) == ysel)
+      dplyr::filter(lubridate::year(round_start_date) %in% ysel)
   }
   
   if (nrow(filtered_data) == 0) {

@@ -6281,12 +6281,17 @@ ui_for_block <- function() dashboardPage(
               
                     conditionalPanel(
                       condition = "input.perf_time_type == 'year'",
-                      numericInput(
+                      selectizeInput(
                         "perf_year",
-                        "Year:",
-                        value = as.numeric(format(Sys.Date(), "%Y")),
-                        min = 2020,
-                        max = as.numeric(format(Sys.Date(), "%Y"))
+                        "Year(s):",
+                        choices = rev(seq(2020, as.numeric(format(Sys.Date(), "%Y")))),
+                        selected = as.numeric(format(Sys.Date(), "%Y")),
+                        multiple = TRUE,
+                        options = list(
+                          placeholder = "Select one or more years",
+                          plugins = list("remove_button"),
+                          dropdownParent = "body"
+                        )
                       )
                     ),
               
@@ -10688,10 +10693,11 @@ server <- function(input, output, session) {
         
       } else if (identical(current_perf_time_type, "year")) {
         
-        year_selection <- if (!is.null(input$perf_year)) {
-          input$perf_year
-        } else {
-          as.numeric(format(Sys.Date(), "%Y"))
+        year_selection <- suppressWarnings(as.integer(input$perf_year))
+        year_selection <- sort(unique(year_selection[!is.na(year_selection)]))
+        if (length(year_selection) == 0) {
+          showNotification("Select at least one year.", type = "warning", duration = 6)
+          return()
         }
         
       } else if (identical(current_perf_time_type, "year_months")) {
@@ -11056,6 +11062,16 @@ server <- function(input, output, session) {
           input$perf_year_month,
           ": ",
           mm_txt,
+          ")"
+        )
+      }
+      
+      if (identical(input$perf_time_type, "year")) {
+        yy <- suppressWarnings(as.integer(input$perf_year))
+        yy <- sort(unique(yy[!is.na(yy)]))
+        time_filter_label <- paste0(
+          "Specific Year(s) (",
+          if (length(yy) > 0) paste(yy, collapse = ", ") else "NA",
           ")"
         )
       }
