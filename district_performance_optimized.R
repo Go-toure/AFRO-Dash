@@ -1389,6 +1389,107 @@ lqas_perf_stack_gg <- function(df, selection = NULL, by_month = FALSE, period_te
 
 
 # ============================================================
+# Stacked bars over time: one bar per month with data (round), share of district results in each band.
+# level = "country": one panel per country; level = "province": one panel per selected province (drill down).
+# `df` is the `filtered_data` of district_lqas_performance().
+# ============================================================
+lqas_perf_timeline_units <- function(df, level = "country", provinces = NULL) {
+  if (is.null(df) || nrow(df) == 0) return(df)
+  if (identical(level, "province")) {
+    if (!"province" %in% names(df) || is.null(provinces) || length(provinces) == 0) return(df[0, , drop = FALSE])
+    df <- df[trimws(as.character(df$province)) %in% trimws(as.character(provinces)), , drop = FALSE]
+    if (nrow(df) == 0) return(df)
+    df$tl_unit <- if (dplyr::n_distinct(df$country) > 1) {
+      paste0(trimws(as.character(df$province)), " (", trimws(as.character(df$country)), ")")
+    } else {
+      trimws(as.character(df$province))
+    }
+  } else {
+    df$tl_unit <- trimws(as.character(df$country))
+  }
+  df
+}
+
+lqas_perf_timeline_height <- function(df, level = "country", provinces = NULL, max_panels = 12) {
+  d <- lqas_perf_timeline_units(df, level, provinces)
+  if (is.null(d) || nrow(d) == 0) return(5)
+  n <- min(max_panels, dplyr::n_distinct(d$tl_unit))
+  max(5, 3.3 * n + 1.9)
+}
+
+lqas_perf_timeline_gg <- function(df, level = "country", provinces = NULL, period_text = "", max_panels = 12) {
+  empty <- function(msg) ggplot2::ggplot() + ggplot2::annotate("text", x = 0.5, y = 0.5, label = msg, size = tsz(5)) + ggplot2::theme_void()
+  if (is.null(df) || nrow(df) == 0) return(empty("No data for this selection"))
+  if (identical(level, "province") && (is.null(provinces) || length(provinces) == 0)) return(empty("Select one or more provinces above"))
+  C <- list(navy = "#14454F", text = "#22313A", muted = "#66737A")
+  nice <- function(x) {
+    x <- stringr::str_to_title(tolower(as.character(x)))
+    x <- gsub("\\bOf\\b", "of", x); x <- gsub("\\bThe\\b", "the", x); x <- gsub("\\bAnd\\b", "and", x)
+    if (identical(level, "country")) short_country(x) else x
+  }
+  d <- lqas_perf_timeline_units(df, level, provinces)
+  if (is.null(d) || nrow(d) == 0) return(empty("No LQAS results for this selection"))
+  dat <- lqas_perf_stack_data(d, "tl_unit", by_month = TRUE)
+  if (nrow(dat) == 0) return(empty("No LQAS results for this selection"))
+  units <- sort(unique(dat$unit))
+  truncated <- length(units) > max_panels
+  units <- utils::head(units, max_panels)
+  dat <- dat[dat$unit %in% units, , drop = FALSE]
+  dat$unit <- factor(nice(dat$unit), levels = unique(nice(units)))
+  mm <- sort(unique(dat$month))
+  nm <- length(mm)
+  dat$month_lab <- factor(format(dat$month, "%b %Y"), levels = format(mm, "%b %Y"))
+  dat$performance <- factor(dat$performance, levels = LQAS_PERF_BANDS)
+  dat$lab <- ifelse(dat$p >= 9 & (nm <= 14 | dat$performance == "high"), sprintf("%.0f", dat$p), "")
+  tops <- dplyr::distinct(dat[, c("unit", "month_lab", "total")])
+  pct <- function(x) paste0(x, "%")
+  multi <- nlevels(dat$unit) > 1
+  scope_txt <- if (identical(level, "province")) paste(nice(provinces), collapse = ", ")
+               else paste(levels(dat$unit), collapse = ", ")
+  slant <- nm > 8
+  p <- ggplot2::ggplot(dat, ggplot2::aes(x = month_lab, y = p, fill = performance)) +
+    ggplot2::geom_col(position = ggplot2::position_stack(reverse = TRUE), width = 0.82, colour = NA) +
+    ggplot2::geom_text(ggplot2::aes(label = lab, colour = performance),
+                       position = ggplot2::position_stack(vjust = 0.5, reverse = TRUE),
+                       size = tsz(2.8), fontface = "bold", show.legend = FALSE) +
+    ggplot2::geom_text(data = tops, ggplot2::aes(x = month_lab, y = 101, label = total), inherit.aes = FALSE,
+                       vjust = 0, size = tsz(2.6), colour = C$muted) +
+    ggplot2::geom_hline(yintercept = 80, linetype = "dashed", colour = C$navy, linewidth = 0.6) +
+    ggplot2::scale_fill_manual(values = LQAS_PERF_COLS, breaks = LQAS_PERF_BANDS, drop = FALSE, name = "LQAS result") +
+    ggplot2::scale_colour_manual(values = c("high" = "white", "moderate" = C$text, "poor" = "white", "very poor" = "white"), guide = "none") +
+    ggplot2::scale_y_continuous(breaks = c(0, 20, 40, 60, 80, 100), labels = pct, expand = c(0.01, 0)) +
+    ggplot2::coord_cartesian(ylim = c(0, 108)) +
+    ggplot2::labs(
+      title = if (isTRUE(get0("SLM_COMPACT", ifnotfound = FALSE))) "LQAS performance by month" else "LQAS performance by month: share of district results in each performance band",
+      subtitle = paste0(scope_txt, if (nzchar(period_text)) paste0("  |  ", period_text) else "",
+                        "  |  dashed line = 80% of results rated high"),
+      x = NULL, y = NULL,
+      caption = paste0(if (truncated) paste0("Only the first ", max_panels, " panels are shown. ") else "",
+                       "One bar per month with data; the grey figure above a bar is the number of district results; a district counts once per month. ",
+                       "Source: PEP SIA Repository | \u00a9 WHO AFRO GIS CENTRE | Production Date: ", Sys.Date())) +
+    ggplot2::theme_minimal(base_size = tsz(11)) +
+    ggplot2::theme(
+      plot.background = ggplot2::element_rect(fill = "white", colour = NA),
+      plot.title = ggplot2::element_text(face = "bold", colour = C$navy, size = tsz(14), hjust = 0),
+      plot.subtitle = ggplot2::element_text(colour = C$muted, size = tsz(9.5), hjust = 0),
+      plot.caption = ggplot2::element_text(colour = C$muted, size = tsz(8.5), hjust = 0),
+      plot.title.position = "plot", plot.caption.position = "plot",
+      axis.text.y = ggplot2::element_text(colour = C$text, size = tsz(9.5)),
+      axis.text.x = ggplot2::element_text(colour = C$text, size = tsz(9),
+                                          angle = if (slant) 45 else 0, hjust = if (slant) 1 else 0.5, vjust = 1),
+      panel.grid = ggplot2::element_blank(),
+      panel.spacing.y = grid::unit(1.2, "lines"),
+      strip.text = ggplot2::element_text(face = "bold", colour = C$navy, size = tsz(10.5), hjust = 0),
+      legend.position = "top", legend.justification = "left",
+      legend.title = ggplot2::element_text(face = "bold", size = tsz(10)),
+      legend.text = ggplot2::element_text(size = tsz(10)),
+      plot.margin = ggplot2::margin(8, 12, 6, 8))
+  if (multi) p <- p + ggplot2::facet_wrap(~ unit, ncol = 1, scales = "free_x")
+  p
+}
+
+
+# ============================================================
 # Interactive district map (tab "Interactive Map" of the District Performance page)
 # One large map with month buttons and a play button, hover details per district (name, result, sample and
 # vaccinated numbers, result of every month), a country zoom, and a counts bar that follows the month.

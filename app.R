@@ -6490,19 +6490,41 @@ ui_for_block <- function() dashboardPage(
                         tags$p(
                           style = "color:#66737A; margin:6px 0;",
                           "Share of district results in each performance band, with the 80% threshold. ",
-                          "One bar per country; select a country to see its provinces, select a province to see its districts."
+                          "One bar per country; select a country to see its provinces, select a province to see its districts. ",
+                          "With several years selected the chart opens as one bar per month; choose Country, or drill down to chosen provinces."
                         ),
                         fluidRow(
-                          column(4, radioButtons(
+                          column(6, radioButtons(
                             "perf_stack_mode", "Show:",
-                            choices = c("Whole period" = "period", "Month by month" = "month"),
+                            choices = c("Whole period" = "period", "Panel per month" = "month",
+                                        "One bar per month (over time)" = "timeline"),
                             selected = "period", inline = TRUE
                           )),
-                          column(4, radioButtons(
-                            "perf_stack_orient", "Bars:",
-                            choices = c("Vertical" = "vertical", "Horizontal" = "horizontal"),
-                            selected = "vertical", inline = TRUE
+                          column(3, conditionalPanel(
+                            condition = "input.perf_stack_mode != 'timeline'",
+                            radioButtons(
+                              "perf_stack_orient", "Bars:",
+                              choices = c("Vertical" = "vertical", "Horizontal" = "horizontal"),
+                              selected = "vertical", inline = TRUE
+                            )
+                          )),
+                          column(3, conditionalPanel(
+                            condition = "input.perf_stack_mode == 'timeline'",
+                            radioButtons(
+                              "perf_stack_geo", "Level:",
+                              choices = c("Country" = "country", "Province (drill down)" = "province"),
+                              selected = "country", inline = TRUE
+                            )
                           ))
+                        ),
+                        conditionalPanel(
+                          condition = "input.perf_stack_mode == 'timeline' && input.perf_stack_geo == 'province'",
+                          fluidRow(column(6, selectizeInput(
+                            "perf_stack_provinces", "Province(s):",
+                            choices = NULL, multiple = TRUE,
+                            options = list(placeholder = "Select one or more provinces",
+                                           plugins = list("remove_button"), dropdownParent = "body")
+                          )))
                         ),
                   
                         div(
@@ -10918,9 +10940,46 @@ server <- function(input, output, session) {
   }
   
   # ---- Stacked bars: share of results by band; country -> province -> district follows the selection of the analysis ----
+  # "One bar per month" (timeline): one bar per month with data, for the country or for the chosen provinces.
+  perf_stack_geo <- reactive({
+    g <- input$perf_stack_geo
+    if (is.null(g)) "country" else g
+  })
+  
+  perf_stack_height_in <- function(res) {
+    if (identical(input$perf_stack_mode, "timeline")) {
+      lqas_perf_timeline_height(res$filtered_data, perf_stack_geo(), input$perf_stack_provinces)
+    } else {
+      lqas_perf_stack_height(res$filtered_data, res$selection, by_month = identical(input$perf_stack_mode, "month"),
+                             vertical = !identical(input$perf_stack_orient, "horizontal"))
+    }
+  }
+  
+  # a new analysis: refresh the province list of the drill-down; several years -> open on the timeline
+  observeEvent(district_perf_analysis(), {
+    res <- district_perf_analysis()
+    req(res, res$filtered_data)
+    fd <- res$filtered_data
+    if ("province" %in% names(fd)) {
+      pv <- sort(unique(trimws(as.character(fd$province))))
+      pv <- pv[!is.na(pv) & nzchar(pv)]
+      sel <- res$selection$province
+      sel <- if (!is.null(sel) && length(sel) > 0) intersect(trimws(as.character(sel)), pv) else character(0)
+      updateSelectizeInput(session, "perf_stack_provinces",
+                           choices = stats::setNames(pv, stringr::str_to_title(tolower(pv))), selected = sel)
+    }
+    yrs <- unique(lubridate::year(as.Date(fd$round_start_date)))
+    yrs <- yrs[!is.na(yrs)]
+    if (length(yrs) > 1) updateRadioButtons(session, "perf_stack_mode", selected = "timeline")
+  }, ignoreNULL = TRUE)
+  
   perf_stack_plot <- reactive({
     res <- district_perf_analysis()
     req(res, res$filtered_data)
+    if (identical(input$perf_stack_mode, "timeline")) {
+      return(lqas_perf_timeline_gg(res$filtered_data, level = perf_stack_geo(),
+                                   provinces = input$perf_stack_provinces, period_text = res$period_info))
+    }
     lqas_perf_stack_gg(res$filtered_data, res$selection, by_month = identical(input$perf_stack_mode, "month"),
                        period_text = res$period_info, vertical = !identical(input$perf_stack_orient, "horizontal"))
   })
@@ -10928,8 +10987,7 @@ server <- function(input, output, session) {
   output$perf_stack_ui <- renderUI({
     res <- district_perf_analysis()
     req(res, res$filtered_data)
-    h <- round(lqas_perf_stack_height(res$filtered_data, res$selection, by_month = identical(input$perf_stack_mode, "month"),
-                                      vertical = !identical(input$perf_stack_orient, "horizontal")) * 90)
+    h <- round(perf_stack_height_in(res) * 90)
     shinycssloaders::withSpinner(
       plotOutput("perf_stack", height = paste0(h, "px"), width = "100%"),
       type = 8, color = "#0072BC", size = 1.2
@@ -10951,8 +11009,7 @@ server <- function(input, output, session) {
         file,
         plot = perf_stack_plot(),
         width = 14,
-        height = lqas_perf_stack_height(res$filtered_data, res$selection, by_month = identical(input$perf_stack_mode, "month"),
-                                        vertical = !identical(input$perf_stack_orient, "horizontal")),
+        height = perf_stack_height_in(res),
         dpi = 200,
         bg = "white"
       )
