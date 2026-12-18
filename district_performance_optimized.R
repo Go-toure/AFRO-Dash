@@ -1411,10 +1411,12 @@ lqas_perf_timeline_units <- function(df, level = "country", provinces = NULL) {
 }
 
 lqas_perf_timeline_height <- function(df, level = "country", provinces = NULL, max_panels = 12) {
+  # 16:9 picture (the download is 14 inches wide, so 7.875 inches high); several panels get 3.3 inches each when that is taller
+  base <- 14 * 9 / 16
   d <- lqas_perf_timeline_units(df, level, provinces)
-  if (is.null(d) || nrow(d) == 0) return(5)
+  if (is.null(d) || nrow(d) == 0) return(base)
   n <- min(max_panels, dplyr::n_distinct(d$tl_unit))
-  max(5, 3.3 * n + 1.9)
+  max(base, 3.3 * n + 1.9)
 }
 
 lqas_perf_timeline_gg <- function(df, level = "country", provinces = NULL, period_text = "", max_panels = 12) {
