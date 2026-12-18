@@ -1441,6 +1441,12 @@ lqas_perf_timeline_gg <- function(df, level = "country", provinces = NULL, perio
   dat$month_lab <- factor(format(dat$month, "%b %Y"), levels = format(mm, "%b %Y"))
   dat$performance <- factor(dat$performance, levels = LQAS_PERF_BANDS)
   dat$lab <- ifelse(dat$p >= 9 & (nm <= 14 | dat$performance == "high"), sprintf("%.0f", dat$p), "")
+  # label position: middle of the segment, moved just clear of the 80% line when it would sit on it
+  dat <- dat[order(dat$unit, dat$month_lab, dat$performance), , drop = FALSE]
+  dat <- dplyr::ungroup(dplyr::mutate(dplyr::group_by(dat, unit, month_lab), y1 = cumsum(p), y0 = y1 - p))
+  mid <- (dat$y0 + dat$y1) / 2
+  shifted <- ifelse(mid >= 80, 84.2, 75.8)
+  dat$ylab <- ifelse(abs(mid - 80) < 4, pmin(pmax(shifted, dat$y0 + 2), dat$y1 - 2), mid)
   tops <- dplyr::distinct(dat[, c("unit", "month_lab", "total")])
   pct <- function(x) paste0(x, "%")
   multi <- nlevels(dat$unit) > 1
@@ -1449,12 +1455,11 @@ lqas_perf_timeline_gg <- function(df, level = "country", provinces = NULL, perio
   slant <- nm > 8
   p <- ggplot2::ggplot(dat, ggplot2::aes(x = month_lab, y = p, fill = performance)) +
     ggplot2::geom_col(position = ggplot2::position_stack(reverse = TRUE), width = 0.82, colour = NA) +
-    ggplot2::geom_text(ggplot2::aes(label = lab, colour = performance),
-                       position = ggplot2::position_stack(vjust = 0.5, reverse = TRUE),
+    ggplot2::geom_hline(yintercept = 80, linetype = "dashed", colour = C$navy, linewidth = 0.6) +
+    ggplot2::geom_text(ggplot2::aes(y = ylab, label = lab, colour = performance),
                        size = tsz(2.8), fontface = "bold", show.legend = FALSE) +
     ggplot2::geom_text(data = tops, ggplot2::aes(x = month_lab, y = 101, label = total), inherit.aes = FALSE,
                        vjust = 0, size = tsz(2.6), colour = C$muted) +
-    ggplot2::geom_hline(yintercept = 80, linetype = "dashed", colour = C$navy, linewidth = 0.6) +
     ggplot2::scale_fill_manual(values = LQAS_PERF_COLS, breaks = LQAS_PERF_BANDS, drop = FALSE, name = "LQAS result") +
     ggplot2::scale_colour_manual(values = c("high" = "white", "moderate" = C$text, "poor" = "white", "very poor" = "white"), guide = "none") +
     ggplot2::scale_y_continuous(breaks = c(0, 20, 40, 60, 80, 100), labels = pct, expand = c(0.01, 0)) +
@@ -1465,7 +1470,7 @@ lqas_perf_timeline_gg <- function(df, level = "country", provinces = NULL, perio
                         "  |  dashed line = 80% of results rated high"),
       x = NULL, y = NULL,
       caption = paste0(if (truncated) paste0("Only the first ", max_panels, " panels are shown. ") else "",
-                       "One bar per month with data; the grey figure above a bar is the number of district results; a district counts once per month. ",
+                       "One bar per month with data; the grey figure above a bar is the number of district results; a district counts once per month.\n",
                        "Source: PEP SIA Repository | \u00a9 WHO AFRO GIS CENTRE | Production Date: ", Sys.Date())) +
     ggplot2::theme_minimal(base_size = tsz(11)) +
     ggplot2::theme(
